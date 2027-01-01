@@ -2,7 +2,7 @@
   "enabled": true,
   "message": "Access locked. Copy your Device ID and send it to Salman for approval.",
   "allowed": {
-    "B0DD-C45F-6ABD": {
+    "2B05-A36D-A5F6": {
       "name": "My Phone",
       "expiry": "forever"
     },
