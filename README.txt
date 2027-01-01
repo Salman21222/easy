@@ -1,9 +1,9 @@
-IG Quick Copy v1.5 (Fixed Instagram "Log in or sign up" Screen Tap)
-===================================================================
+IG Quick Copy v1.6 (Fixed All 3 Instagram WebView Buttons)
+==========================================================
 
-Fixes in v1.5:
-- Fixed tap offset on Instagram splash screen ("Log in or sign up"): uses smallest matching node + center tap + progressive gesture fallbacks
-- Uses smallest-area matching for all WebView buttons (Log in, Continue, Not now) and alternates ACTION_CLICK / real gesture taps on retry
-- Cleaner single-tap WebView input focus before SET_TEXT + PASTE fallback
-- Auto-dismisses Instagram "Save your login info?" -> "Not now"
+Fixes in v1.6:
+- Uses real touch gestures (tapPoint) FIRST on all 3 Instagram WebView buttons:
+  1) "Log in" on the "Log in or Sign up" splash screen (targets the blue "Log in" link directly)
+  2) "Log in" on the Username/Password form (with coordinate fallback below Password)
+  3) "Continue" on the 2FA code screen (with coordinate fallback above "Try another way")
 - All 4 approved devices preserved in allowed.json
