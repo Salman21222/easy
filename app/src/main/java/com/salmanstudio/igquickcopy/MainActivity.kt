@@ -25,6 +25,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 class MainActivity : AppCompatActivity() {
 
     private lateinit var webView: WebView
+    private var pageLoaded = false
 
     private val syncReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -69,7 +70,12 @@ class MainActivity : AppCompatActivity() {
             settings.builtInZoomControls = false
             settings.displayZoomControls = false
 
-            webViewClient = WebViewClient()
+            webViewClient = object : WebViewClient() {
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    super.onPageFinished(view, url)
+                    pageLoaded = true
+                }
+            }
             webChromeClient = WebChromeClient()
             addJavascriptInterface(AndroidBridge(this@MainActivity, this), "AndroidBridge")
         }
@@ -86,9 +92,14 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (::webView.isInitialized) {
+        if (::webView.isInitialized && pageLoaded) {
             webView.post {
                 webView.evaluateJavascript("window.refreshFromNative && window.refreshFromNative();", null)
+            }
+            // Re-check license online if > 45 seconds passed or not currently approved
+            val elapsed = System.currentTimeMillis() - LicenseManager.lastCheckTimeMs
+            if (!LicenseManager.isCurrentlyApproved || elapsed > 45_000L) {
+                runLicenseVerification()
             }
         }
     }
@@ -100,7 +111,27 @@ class MainActivity : AppCompatActivity() {
         super.onDestroy()
     }
 
+    fun runLicenseVerification() {
+        LicenseManager.verifyAsync(this) { result ->
+            if (!result.allowed && FloatingPopupService.isRunning) {
+                stopService(Intent(this, FloatingPopupService::class.java))
+            }
+            if (::webView.isInitialized) {
+                val jsonPayload = result.toJsonString()
+                webView.post {
+                    webView.evaluateJavascript("window.onLicenseResult && window.onLicenseResult($jsonPayload);", null)
+                }
+            }
+        }
+    }
+
     fun startFloatingPopup() {
+        if (!LicenseManager.isCurrentlyApproved) {
+            Toast.makeText(this, "Access locked. Please verify Device ID first.", Toast.LENGTH_SHORT).show()
+            runLicenseVerification()
+            return
+        }
+
         if (!Settings.canDrawOverlays(this)) {
             Toast.makeText(
                 this,
@@ -135,6 +166,16 @@ class MainActivity : AppCompatActivity() {
         private val activity: MainActivity,
         private val webView: WebView
     ) {
+        @JavascriptInterface
+        fun getDeviceId(): String {
+            return LicenseManager.getDeviceId(activity.applicationContext)
+        }
+
+        @JavascriptInterface
+        fun verifyAccess() {
+            activity.runOnUiThread { activity.runLicenseVerification() }
+        }
+
         @JavascriptInterface
         fun copyText(text: String): Boolean {
             return try {

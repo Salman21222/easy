@@ -1,0 +1,10 @@
+{
+  "enabled": true,
+  "message": "Access locked. Copy your Device ID and send it to Admin for approval.",
+  "allowed": {
+    "DEMO-0000-0000": {
+      "name": "Example User (Replace with real Device ID)",
+      "expiry": "forever"
+    }
+  }
+}

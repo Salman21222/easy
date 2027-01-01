@@ -17,6 +17,8 @@
     --primary-text: #1B86C4;
     --danger-soft: #FDE8E9;
     --danger-text: #C8323B;
+    --amber-soft: #FEF3C7;
+    --amber-text: #B45309;
     --mint: #14C3A8;
     --mint-soft: #E6FAF6;
     --mint-text: #0D8F7B;
@@ -44,7 +46,6 @@
     -webkit-font-smoothing: antialiased;
   }
 
-  /* Compact spacing when inside Floating Popup overlay */
   body.popup-mode {
     padding: 10px 10px 28px;
     min-height: auto;
@@ -73,6 +74,124 @@
   .container {
     max-width: 520px;
     margin: 0 auto;
+  }
+
+  /* =========================================================
+     Device ID Lock Screen (Clean Icy-Blue Style)
+     ========================================================= */
+  .lock-screen {
+    display: none;
+    max-width: 440px;
+    margin: 28px auto 0;
+  }
+
+  .lock-screen.visible {
+    display: block;
+  }
+
+  .lock-card {
+    background: var(--card);
+    border: 1px solid var(--card-border);
+    border-radius: 26px;
+    padding: 26px 20px 22px;
+    box-shadow: var(--shadow);
+    text-align: center;
+  }
+
+  .lock-badge-icon {
+    width: 66px;
+    height: 66px;
+    border-radius: 22px;
+    background: var(--primary-soft);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin: 0 auto 14px;
+  }
+
+  .lock-title {
+    font-size: 21px;
+    font-weight: 800;
+    color: var(--text);
+    letter-spacing: -0.3px;
+    margin-bottom: 6px;
+  }
+
+  .lock-subtitle {
+    font-size: 13.5px;
+    color: var(--muted);
+    line-height: 1.5;
+    margin-bottom: 16px;
+  }
+
+  .lock-status-pill {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    padding: 7px 14px;
+    border-radius: 999px;
+    font-size: 12.5px;
+    font-weight: 700;
+    margin-bottom: 18px;
+    background: var(--primary-soft);
+    color: var(--primary-text);
+  }
+
+  .lock-status-pill.error {
+    background: var(--danger-soft);
+    color: var(--danger-text);
+  }
+
+  .lock-status-pill.warn {
+    background: var(--amber-soft);
+    color: var(--amber-text);
+  }
+
+  .spinner {
+    width: 14px;
+    height: 14px;
+    border: 2.2px solid rgba(27, 134, 196, 0.25);
+    border-top-color: var(--primary);
+    border-radius: 50%;
+    animation: spin 0.75s linear infinite;
+  }
+
+  @keyframes spin {
+    to { transform: rotate(360deg); }
+  }
+
+  .device-id-box {
+    background: var(--inner-bg);
+    border: 1.5px solid var(--inner-border);
+    border-radius: 18px;
+    padding: 14px 14px 12px;
+    margin-bottom: 16px;
+    text-align: center;
+  }
+
+  .device-id-label {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.7px;
+    color: var(--muted);
+    margin-bottom: 6px;
+  }
+
+  .device-id-val {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 23px;
+    font-weight: 800;
+    letter-spacing: 2px;
+    color: var(--text);
+    user-select: all;
+  }
+
+  .lock-hint {
+    font-size: 12px;
+    color: var(--muted);
+    margin-top: 14px;
+    line-height: 1.45;
   }
 
   /* Header */
@@ -119,7 +238,7 @@
     margin-bottom: 14px;
   }
 
-  /* Floating Popup Control Card (matching reference look) */
+  /* Floating Popup Control Card */
   .overlay-top {
     display: flex;
     align-items: center;
@@ -149,8 +268,8 @@
   }
 
   .status-badge.need-perm {
-    background: #FEF3C7;
-    color: #B45309;
+    background: var(--amber-soft);
+    color: var(--amber-text);
   }
 
   .overlay-desc {
@@ -160,7 +279,7 @@
     margin-bottom: 14px;
   }
 
-  /* Import card header (collapsible) */
+  /* Import card header */
   .import-header {
     display: flex;
     align-items: center;
@@ -294,11 +413,17 @@
     align-items: center;
     justify-content: center;
     gap: 6px;
+    width: 100%;
     transition: transform 0.12s ease, opacity 0.15s ease;
   }
 
   .btn:active {
     transform: scale(0.98);
+  }
+
+  .btn:disabled {
+    opacity: 0.65;
+    cursor: default;
   }
 
   .btn-primary {
@@ -742,7 +867,42 @@
 </style>
 </head>
 <body>
-<div class="container">
+
+<!-- Device ID Lock Screen (Main App Only) -->
+<div class="lock-screen" id="lockScreen">
+  <div class="lock-card">
+    <div class="lock-badge-icon">
+      <svg width="34" height="34" viewBox="0 0 24 24" fill="none">
+        <path d="M12 2L4 5.5V11.3C4 16.55 7.42 21.38 12 22.8C16.58 21.38 20 16.55 20 11.3V5.5L12 2Z" fill="#29A2E4"/>
+        <rect x="9" y="11" width="6" height="5" rx="1.2" fill="#FFFFFF"/>
+        <path d="M10 11V9.5C10 8.4 10.9 7.5 12 7.5C13.1 7.5 14 8.4 14 9.5V11" stroke="#FFFFFF" stroke-width="1.6" stroke-linecap="round"/>
+      </svg>
+    </div>
+
+    <div class="lock-title" id="lockTitle">Verifying Access</div>
+    <p class="lock-subtitle" id="lockMessage">Checking your Device ID with server...</p>
+
+    <div class="lock-status-pill" id="lockStatusPill">
+      <span class="spinner" id="lockSpinner"></span>
+      <span id="lockStatusText">Checking...</span>
+    </div>
+
+    <div class="device-id-box">
+      <div class="device-id-label">YOUR DEVICE ID</div>
+      <div class="device-id-val" id="deviceIdText">---- ---- ----</div>
+    </div>
+
+    <div class="btn-stack">
+      <button class="btn btn-primary" id="copyDeviceIdBtn" type="button">Copy Device ID</button>
+      <button class="btn btn-secondary" id="retryVerifyBtn" type="button">Verify Again</button>
+    </div>
+
+    <p class="lock-hint">Device ID copy kore Admin ke pathao. Approve korar por <b>Verify Again</b> e tap korlei app open hobe.</p>
+  </div>
+</div>
+
+<!-- Main App Container -->
+<div class="container" id="appRoot">
 
   <!-- Header (Main app only) -->
   <div class="header main-only">
@@ -849,6 +1009,99 @@
   let searchQuery = "";
   let importOpen = true;
   let toastTimer = null;
+  let currentDeviceId = "";
+
+  // =========================================================
+  // Device ID Lock Gate (Main Android App Only)
+  // =========================================================
+  const lockScreen = document.getElementById("lockScreen");
+  const appRoot = document.getElementById("appRoot");
+  const lockTitle = document.getElementById("lockTitle");
+  const lockMessage = document.getElementById("lockMessage");
+  const lockStatusPill = document.getElementById("lockStatusPill");
+  const lockSpinner = document.getElementById("lockSpinner");
+  const lockStatusText = document.getElementById("lockStatusText");
+  const deviceIdText = document.getElementById("deviceIdText");
+  const copyDeviceIdBtn = document.getElementById("copyDeviceIdBtn");
+  const retryVerifyBtn = document.getElementById("retryVerifyBtn");
+
+  function hasNativeLicenseGate() {
+    return !isPopupMode &&
+      window.AndroidBridge &&
+      typeof window.AndroidBridge.verifyAccess === "function";
+  }
+
+  function showCheckingState() {
+    if (!hasNativeLicenseGate()) return;
+    lockScreen.classList.add("visible");
+    appRoot.style.display = "none";
+    lockTitle.textContent = "Verifying Access";
+    lockMessage.textContent = "Checking your Device ID with server...";
+    lockStatusPill.className = "lock-status-pill";
+    lockSpinner.style.display = "inline-block";
+    lockStatusText.textContent = "Checking...";
+    retryVerifyBtn.disabled = true;
+  }
+
+  window.onLicenseResult = function (res) {
+    if (!hasNativeLicenseGate()) return;
+    retryVerifyBtn.disabled = false;
+
+    if (res && res.deviceId) {
+      currentDeviceId = res.deviceId;
+      deviceIdText.textContent = currentDeviceId;
+    }
+
+    if (res && res.allowed) {
+      lockScreen.classList.remove("visible");
+      appRoot.style.display = "block";
+      updateOverlayStatus();
+      renderCards();
+      return;
+    }
+
+    // Locked / Expired / Network Error
+    lockScreen.classList.add("visible");
+    appRoot.style.display = "none";
+    lockSpinner.style.display = "none";
+
+    const status = (res && res.status) || "LOCKED";
+    const msg = (res && res.message) || "Access locked. Send your Device ID to Admin.";
+
+    if (status === "EXPIRED") {
+      lockTitle.textContent = "Access Expired";
+      lockMessage.textContent = msg;
+      lockStatusPill.className = "lock-status-pill error";
+      lockStatusText.textContent = "Expired";
+    } else if (status === "NETWORK_ERROR") {
+      lockTitle.textContent = "Internet Required";
+      lockMessage.textContent = msg;
+      lockStatusPill.className = "lock-status-pill warn";
+      lockStatusText.textContent = "Offline / Retry";
+    } else {
+      lockTitle.textContent = "Access Locked";
+      lockMessage.textContent = msg;
+      lockStatusPill.className = "lock-status-pill error";
+      lockStatusText.textContent = "Not Approved";
+    }
+  };
+
+  if (copyDeviceIdBtn) {
+    copyDeviceIdBtn.addEventListener("click", () => {
+      if (!currentDeviceId) return;
+      copyText(currentDeviceId);
+      showToast("Device ID Copied: " + currentDeviceId);
+    });
+  }
+
+  if (retryVerifyBtn) {
+    retryVerifyBtn.addEventListener("click", () => {
+      if (hasNativeLicenseGate()) {
+        showCheckingState();
+        window.AndroidBridge.verifyAccess();
+      }
+    });
+  }
 
   // =========================================================
   // Pure-JS RFC 6238 TOTP (SHA-1 + HMAC-SHA1)
@@ -1534,7 +1787,6 @@
       saveAccounts();
       flashElement(copyEl, ".totp-copy-tag", "Copy");
 
-      // Immediately minimize popup/app right after copying 2FA code
       if (window.AndroidBridge && typeof window.AndroidBridge.on2faCopied === "function") {
         window.AndroidBridge.on2faCopied(code);
       } else {
@@ -1549,6 +1801,15 @@
   updateOverlayStatus();
   renderCards();
   setInterval(tickTOTP, 1000);
+
+  if (hasNativeLicenseGate()) {
+    try {
+      currentDeviceId = window.AndroidBridge.getDeviceId() || "";
+      if (currentDeviceId) deviceIdText.textContent = currentDeviceId;
+    } catch (e) {}
+    showCheckingState();
+    window.AndroidBridge.verifyAccess();
+  }
 })();
 </script>
 </body>

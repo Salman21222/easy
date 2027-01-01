@@ -100,6 +100,9 @@ class FloatingPopupService : Service() {
         val filter = IntentFilter(PrefsStore.ACTION_DATA_UPDATED)
         ContextCompat.registerReceiver(this, dataSyncReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
         PrefsStore.notifyServiceState(this)
+
+        // Verify device access right when service starts
+        checkLicenseOrStop()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -123,6 +126,19 @@ class FloatingPopupService : Service() {
         popupWebView = null
         PrefsStore.notifyServiceState(this)
         super.onDestroy()
+    }
+
+    private fun checkLicenseOrStop() {
+        LicenseManager.verifyAsync(this) { result ->
+            if (!result.allowed) {
+                Toast.makeText(
+                    applicationContext,
+                    if (result.status == "EXPIRED") "Access expired" else "Access locked by Admin",
+                    Toast.LENGTH_LONG
+                ).show()
+                stopSelf()
+            }
+        }
     }
 
     private fun dp(value: Int): Int {
@@ -288,7 +304,7 @@ class FloatingPopupService : Service() {
     }
 
     // ---------------------------------------------------------
-    // 2. Expandable Floating Popup Window (with Embedded WebView)
+    // 2. Expandable Floating Popup Window
     // ---------------------------------------------------------
     @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
     private fun createPopupView() {
@@ -319,7 +335,6 @@ class FloatingPopupService : Service() {
             setStroke(dp(1), Color.parseColor("#CBE2F4"))
         }
 
-        // Root intercepts Back key so pressing Back smoothly minimizes to bubble
         val root = object : LinearLayout(themedContext) {
             override fun dispatchKeyEvent(event: KeyEvent): Boolean {
                 if (event.keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_UP) {
@@ -340,7 +355,6 @@ class FloatingPopupService : Service() {
             clipToOutline = true
         }
 
-        // Top Draggable Header Bar
         val topBar = LinearLayout(themedContext).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -402,7 +416,6 @@ class FloatingPopupService : Service() {
         topBar.addView(minBtn)
         topBar.addView(closeBtn)
 
-        // Make top bar draggable to reposition popup
         var startX = 0
         var startY = 0
         var touchStartX = 0f
@@ -428,13 +441,11 @@ class FloatingPopupService : Service() {
             }
         }
 
-        // Thin divider line
         val divider = View(themedContext).apply {
             setBackgroundColor(Color.parseColor("#E4EFF8"))
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1))
         }
 
-        // Embedded WebView
         val webView = WebView(themedContext).apply {
             setBackgroundColor(Color.parseColor("#F3F8FC"))
             isFocusable = true
@@ -499,6 +510,10 @@ class FloatingPopupService : Service() {
                         "window.refreshFromNative && window.refreshFromNative();",
                         null
                     )
+                }
+                // Re-verify online in background whenever bubble is opened (>60s interval)
+                if (System.currentTimeMillis() - LicenseManager.lastCheckTimeMs > 60_000L) {
+                    checkLicenseOrStop()
                 }
             } catch (_: Exception) {
                 showBubble()
