@@ -29,6 +29,22 @@
     "DB03-B7A9-3BCC": {
       "name": "Phone 7",
       "expiry": "forever"
+      },
+    "DF80-34F4-FD40": {
+      "name": "Phone 8",
+      "expiry": "forever"
+    },
+    "EAE2-9B8F-1FDB": {
+      "name": "Phone 9",
+      "expiry": "forever"
+    },
+    "D5BF-7DDA-8D47": {
+      "name": "Phone 10",
+      "expiry": "forever"
+    },
+    "D278-62A8-321B": {
+      "name": "Phone 11",
+      "expiry": "forever"
     }
   }
 }
