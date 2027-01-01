@@ -13,7 +13,8 @@
     "FC86-6506-09E9": {
       "name": "New Phone",
       "expiry": "2027-02-15"
-      "FA04-0C95-6CE4": {
+      },
+    "FA04-0C95-6CE4": {
       "name": "Phone 4",
       "expiry": "forever"
     }
