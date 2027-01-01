@@ -327,6 +327,9 @@ class AutoLoginAccessibilityService : AccessibilityService() {
         val isSaveLoginPrompt = hasAny("save your login info", "save info", "turn on notifications") &&
             hasAny("not now")
 
+        val isTelegramJoinPopup = hasAny("join our telegram channel", "join channel") &&
+            hasAny("later")
+
         val isAccountSuspendedPopup = hasAny(
             "account suspended",
             "this account has been suspended by instagram"
@@ -540,6 +543,23 @@ class AutoLoginAccessibilityService : AccessibilityService() {
         }
 
         // ---------------------------------------------------------
+        // 2c. Dismiss Coinsta "Join Our Telegram Channel" Popup -> "Later"
+        // ---------------------------------------------------------
+        if (isTelegramJoinPopup) {
+            val laterBtn = findSmallestButtonByText(nodes, "later", minTop = (screenH * 0.40f).toInt())
+                ?: findBestWebButton(nodes, "later", minTop = (screenH * 0.40f).toInt(), screenH = screenH)
+            updateStatus("Later")
+            if (laterBtn != null) {
+                clickNativeOrTap(laterBtn, "Later")
+            } else {
+                tapPoint(screenW * 0.30f, screenH * 0.69f, "Later")
+            }
+            markProgress()
+            setCooldown(1100L)
+            return
+        }
+
+        // ---------------------------------------------------------
         // 3. Instagram 2FA Screen ("Go to your authentication app")
         //    BUTTON 3 — Unstoppable multi-layer submit:
         //    Attempt 0: ACTION_IME_ENTER on Code field + safe WebView ACTION_CLICK on Continue
@@ -690,7 +710,7 @@ class AutoLoginAccessibilityService : AccessibilityService() {
                 return
             }
 
-            val passHasValue = passFilledOk || isPassPopulated(passField)
+            val passHasValue = passFilledOk
             if (!passHasValue && passFillAttempts < 3) {
                 passFillAttempts++
                 updateStatus("#${acc.index} Pass")
