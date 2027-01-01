@@ -1,8 +1,9 @@
-IG Quick Copy v1.4 (Auto Login Fixed for Coinsta + Instagram WebView)
-======================================================================
+IG Quick Copy v1.5 (Fixed Instagram "Log in or sign up" Screen Tap)
+===================================================================
 
-Fixes in v1.4:
-- Deep WebView DOM scanning (depth 85, no parent visibility pruning) so Coinsta & Instagram WebView fields are always detected
-- Excludes URL bar & Account Setup inputs from Instagram login form detection
-- Verified input filling: Gesture tap + ACTION_SET_TEXT + automatic ACTION_PASTE fallback
+Fixes in v1.5:
+- Fixed tap offset on Instagram splash screen ("Log in or sign up"): uses smallest matching node + center tap + progressive gesture fallbacks
+- Uses smallest-area matching for all WebView buttons (Log in, Continue, Not now) and alternates ACTION_CLICK / real gesture taps on retry
+- Cleaner single-tap WebView input focus before SET_TEXT + PASTE fallback
+- Auto-dismisses Instagram "Save your login info?" -> "Not now"
 - All 4 approved devices preserved in allowed.json

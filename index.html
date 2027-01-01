@@ -1,0 +1,2042 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>IG Quick Copy</title>
+<style>
+  :root {
+    --bg: #F3F8FC;
+    --card: #FFFFFF;
+    --card-border: #E4EFF8;
+    --inner-bg: #F4F9FD;
+    --inner-border: #E2EEF8;
+    --primary: #29A2E4;
+    --primary-dark: #1B8CC9;
+    --primary-soft: #E8F5FD;
+    --primary-text: #1B86C4;
+    --danger-soft: #FDE8E9;
+    --danger-text: #C8323B;
+    --amber-soft: #FEF3C7;
+    --amber-text: #B45309;
+    --mint: #14C3A8;
+    --mint-soft: #E6FAF6;
+    --mint-text: #0D8F7B;
+    --amber: #F59E0B;
+    --red: #EF4444;
+    --text: #141D2B;
+    --muted: #64748B;
+    --muted-light: #94A3B8;
+    --shadow: 0 6px 20px rgba(24, 72, 118, 0.06);
+  }
+
+  * {
+    box-sizing: border-box;
+    -webkit-tap-highlight-color: transparent;
+    margin: 0;
+    padding: 0;
+  }
+
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    padding: 16px 14px 88px;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  body.popup-mode {
+    padding: 10px 10px 28px;
+    min-height: auto;
+  }
+
+  body.popup-mode .main-only {
+    display: none !important;
+  }
+
+  body:not(.popup-mode) .popup-only {
+    display: none !important;
+  }
+
+  body.popup-mode .card {
+    border-radius: 20px;
+    padding: 13px;
+    margin-bottom: 10px;
+  }
+
+  body.popup-mode .acc-card {
+    border-radius: 20px;
+    padding: 13px;
+    margin-bottom: 10px;
+  }
+
+  body.popup-mode .totp-code {
+    font-size: 25px;
+  }
+
+  .container {
+    max-width: 520px;
+    margin: 0 auto;
+  }
+
+  /* Device ID Lock Screen */
+  .lock-screen {
+    display: none;
+    max-width: 440px;
+    margin: 28px auto 0;
+  }
+
+  .lock-screen.visible {
+    display: block;
+  }
+
+  .lock-card {
+    background: var(--card);
+    border: 1px solid var(--card-border);
+    border-radius: 26px;
+    padding: 26px 20px 22px;
+    box-shadow: var(--shadow);
+    text-align: center;
+  }
+
+  .lock-badge-icon {
+    width: 66px;
+    height: 66px;
+    border-radius: 22px;
+    background: var(--primary-soft);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin: 0 auto 14px;
+  }
+
+  .lock-title {
+    font-size: 21px;
+    font-weight: 800;
+    color: var(--text);
+    letter-spacing: -0.3px;
+    margin-bottom: 6px;
+  }
+
+  .lock-subtitle {
+    font-size: 13.5px;
+    color: var(--muted);
+    line-height: 1.5;
+    margin-bottom: 16px;
+  }
+
+  .lock-status-pill {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    padding: 7px 14px;
+    border-radius: 999px;
+    font-size: 12.5px;
+    font-weight: 700;
+    margin-bottom: 18px;
+    background: var(--primary-soft);
+    color: var(--primary-text);
+  }
+
+  .lock-status-pill.error {
+    background: var(--danger-soft);
+    color: var(--danger-text);
+  }
+
+  .lock-status-pill.warn {
+    background: var(--amber-soft);
+    color: var(--amber-text);
+  }
+
+  .spinner {
+    width: 14px;
+    height: 14px;
+    border: 2.2px solid rgba(27, 134, 196, 0.25);
+    border-top-color: var(--primary);
+    border-radius: 50%;
+    animation: spin 0.75s linear infinite;
+  }
+
+  @keyframes spin {
+    to { transform: rotate(360deg); }
+  }
+
+  .device-id-box {
+    background: var(--inner-bg);
+    border: 1.5px solid var(--inner-border);
+    border-radius: 18px;
+    padding: 14px 14px 12px;
+    margin-bottom: 16px;
+    text-align: center;
+  }
+
+  .device-id-label {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.7px;
+    color: var(--muted);
+    margin-bottom: 6px;
+  }
+
+  .device-id-val {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 23px;
+    font-weight: 800;
+    letter-spacing: 2px;
+    color: var(--text);
+    user-select: all;
+  }
+
+  .lock-hint {
+    font-size: 12px;
+    color: var(--muted);
+    margin-top: 14px;
+    line-height: 1.45;
+  }
+
+  /* Header */
+  .header {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    margin-bottom: 16px;
+    padding: 4px 2px;
+  }
+
+  .app-icon {
+    width: 50px;
+    height: 50px;
+    border-radius: 16px;
+    background: #E9F4FC;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+
+  .header-text h1 {
+    font-size: 22px;
+    font-weight: 700;
+    letter-spacing: -0.3px;
+    color: var(--text);
+    line-height: 1.2;
+  }
+
+  .header-text p {
+    font-size: 13px;
+    color: var(--muted);
+    margin-top: 2px;
+  }
+
+  .card {
+    background: var(--card);
+    border: 1px solid var(--card-border);
+    border-radius: 24px;
+    padding: 18px;
+    box-shadow: var(--shadow);
+    margin-bottom: 14px;
+  }
+
+  .overlay-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 6px;
+  }
+
+  .overlay-title {
+    font-size: 16px;
+    font-weight: 700;
+    color: var(--text);
+  }
+
+  .status-badge {
+    font-size: 11.5px;
+    font-weight: 700;
+    padding: 3px 10px;
+    border-radius: 999px;
+    background: var(--primary-soft);
+    color: var(--primary-text);
+  }
+
+  .status-badge.running {
+    background: var(--mint-soft);
+    color: var(--mint-text);
+  }
+
+  .status-badge.need-perm {
+    background: var(--amber-soft);
+    color: var(--amber-text);
+  }
+
+  .overlay-desc {
+    font-size: 13px;
+    color: var(--muted);
+    line-height: 1.45;
+    margin-bottom: 12px;
+  }
+
+  .mode-switch {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    background: var(--inner-bg);
+    border: 1px solid var(--inner-border);
+    border-radius: 16px;
+    padding: 5px;
+    margin-bottom: 12px;
+  }
+
+  .mode-opt {
+    border: none;
+    border-radius: 12px;
+    padding: 9px 8px;
+    background: transparent;
+    color: var(--muted);
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    text-align: center;
+    transition: all 0.15s ease;
+  }
+
+  .mode-opt small {
+    display: block;
+    font-size: 10.5px;
+    font-weight: 500;
+    margin-top: 2px;
+    opacity: 0.85;
+  }
+
+  .mode-opt.active {
+    background: #FFFFFF;
+    color: var(--primary-text);
+    box-shadow: 0 3px 10px rgba(24, 72, 118, 0.08);
+  }
+
+  .hint-note {
+    font-size: 11.5px;
+    color: var(--muted);
+    background: var(--inner-bg);
+    border-radius: 12px;
+    padding: 8px 11px;
+    margin-top: 10px;
+    line-height: 1.4;
+  }
+
+  .popup-auto-bar {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .popup-auto-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 7px;
+  }
+
+  .popup-mode-btn {
+    height: 34px;
+    border-radius: 11px;
+    border: 1px solid var(--card-border);
+    background: var(--inner-bg);
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+
+  .popup-mode-btn.active {
+    background: var(--primary-soft);
+    border-color: var(--primary);
+    color: var(--primary-text);
+  }
+
+  .import-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    cursor: pointer;
+    user-select: none;
+  }
+
+  .import-title-wrap {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .import-title {
+    font-size: 16px;
+    font-weight: 700;
+    color: var(--text);
+  }
+
+  .count-pill {
+    font-size: 12px;
+    font-weight: 600;
+    background: var(--primary-soft);
+    color: var(--primary-text);
+    padding: 3px 10px;
+    border-radius: 999px;
+  }
+
+  .chevron {
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    background: var(--inner-bg);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--muted);
+    transition: transform 0.2s ease;
+  }
+
+  .chevron.open {
+    transform: rotate(180deg);
+  }
+
+  .import-body {
+    margin-top: 14px;
+  }
+
+  .import-body.hidden {
+    display: none;
+  }
+
+  .import-desc {
+    font-size: 13px;
+    color: var(--muted);
+    margin-bottom: 12px;
+    line-height: 1.45;
+  }
+
+  .input-box {
+    position: relative;
+    border: 1.5px solid var(--primary);
+    border-radius: 16px;
+    background: #FFFFFF;
+    padding: 10px 12px;
+    margin-bottom: 12px;
+  }
+
+  .input-box textarea {
+    width: 100%;
+    min-height: 86px;
+    border: none;
+    outline: none;
+    resize: vertical;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 12.5px;
+    color: var(--text);
+    background: transparent;
+    line-height: 1.45;
+    padding-right: 78px;
+  }
+
+  .input-box textarea::placeholder {
+    color: var(--muted-light);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-size: 13.5px;
+  }
+
+  .paste-btn {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    background: var(--primary-soft);
+    color: var(--primary-text);
+    border: none;
+    border-radius: 11px;
+    padding: 7px 12px;
+    font-size: 13px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    cursor: pointer;
+  }
+
+  .paste-btn:active {
+    transform: scale(0.96);
+  }
+
+  .btn-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .btn-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+
+  .btn {
+    border: none;
+    border-radius: 16px;
+    height: 46px;
+    font-size: 15px;
+    font-weight: 700;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    width: 100%;
+    transition: transform 0.12s ease, opacity 0.15s ease;
+  }
+
+  .btn.btn-sm {
+    height: 40px;
+    border-radius: 13px;
+    font-size: 13.5px;
+  }
+
+  .btn:active {
+    transform: scale(0.98);
+  }
+
+  .btn:disabled {
+    opacity: 0.65;
+    cursor: default;
+  }
+
+  .btn-primary {
+    background: var(--primary);
+    color: #FFFFFF;
+    box-shadow: 0 4px 12px rgba(41, 162, 228, 0.28);
+  }
+
+  .btn-mint {
+    background: var(--mint);
+    color: #FFFFFF;
+    box-shadow: 0 4px 12px rgba(20, 195, 168, 0.28);
+  }
+
+  .btn-secondary {
+    background: var(--primary-soft);
+    color: var(--primary-text);
+  }
+
+  .btn-danger {
+    background: var(--danger-soft);
+    color: var(--danger-text);
+  }
+
+  .controls {
+    margin-bottom: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+  }
+
+  .search-wrap {
+    position: relative;
+  }
+
+  .search-wrap svg {
+    position: absolute;
+    left: 14px;
+    top: 50%;
+    transform: translateY(-50%);
+    color: var(--muted-light);
+    pointer-events: none;
+  }
+
+  .search-input {
+    width: 100%;
+    height: 42px;
+    border-radius: 15px;
+    border: 1px solid var(--card-border);
+    background: #FFFFFF;
+    padding: 0 38px 0 40px;
+    font-size: 14px;
+    color: var(--text);
+    outline: none;
+    box-shadow: 0 3px 12px rgba(24, 72, 118, 0.04);
+  }
+
+  .search-input:focus {
+    border-color: var(--primary);
+  }
+
+  .search-clear {
+    position: absolute;
+    right: 10px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    border: none;
+    background: #E8F1F8;
+    color: var(--muted);
+    font-size: 14px;
+    cursor: pointer;
+    display: none;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .search-clear.show {
+    display: inline-flex;
+  }
+
+  .filter-pills {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+  }
+
+  .pill {
+    height: 35px;
+    border-radius: 12px;
+    border: 1px solid var(--card-border);
+    background: #FFFFFF;
+    color: var(--muted);
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+
+  .pill.active {
+    background: var(--primary);
+    border-color: var(--primary);
+    color: #FFFFFF;
+    box-shadow: 0 3px 10px rgba(41, 162, 228, 0.25);
+  }
+
+  .acc-card {
+    background: var(--card);
+    border: 1px solid var(--card-border);
+    border-radius: 24px;
+    padding: 16px;
+    box-shadow: var(--shadow);
+    margin-bottom: 12px;
+    transition: opacity 0.2s ease, border-color 0.2s ease;
+  }
+
+  .acc-card.is-done {
+    opacity: 0.66;
+    border-color: #D2EFEA;
+  }
+
+  .acc-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 11px;
+  }
+
+  .acc-idx {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12.5px;
+    font-weight: 700;
+    color: var(--primary-text);
+    background: var(--primary-soft);
+    padding: 4px 10px;
+    border-radius: 999px;
+  }
+
+  .acc-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .done-btn {
+    border: 1px solid #DCE8F2;
+    background: #F8FBFD;
+    color: var(--muted);
+    border-radius: 999px;
+    padding: 5px 12px;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+
+  .done-btn.done {
+    background: var(--mint-soft);
+    border-color: #BCEEE5;
+    color: var(--mint-text);
+  }
+
+  .del-btn {
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    border: none;
+    background: #F6F9FC;
+    color: var(--muted-light);
+    font-size: 16px;
+    line-height: 1;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .del-btn:active {
+    background: var(--danger-soft);
+    color: var(--danger-text);
+  }
+
+  .copy-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    background: var(--inner-bg);
+    border: 1.5px solid var(--inner-border);
+    border-radius: 15px;
+    padding: 10px 12px;
+    margin-bottom: 8px;
+    cursor: pointer;
+    user-select: none;
+    transition: background 0.16s ease, border-color 0.16s ease, transform 0.1s ease;
+  }
+
+  .copy-row:active {
+    transform: scale(0.985);
+  }
+
+  .copy-row.copied-flash {
+    background: var(--mint-soft);
+    border-color: var(--mint);
+  }
+
+  .row-left {
+    min-width: 0;
+    flex: 1;
+  }
+
+  .row-label {
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.6px;
+    color: var(--muted);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 2px;
+  }
+
+  .copied-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--mint);
+    display: none;
+  }
+
+  .copied-dot.show {
+    display: inline-block;
+  }
+
+  .row-value {
+    font-size: 14.5px;
+    font-weight: 600;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  }
+
+  .copy-chip {
+    flex-shrink: 0;
+    background: #FFFFFF;
+    color: var(--primary-text);
+    border: 1px solid #D9ECF9;
+    border-radius: 10px;
+    padding: 6px 11px;
+    font-size: 12px;
+    font-weight: 700;
+  }
+
+  .copy-row.copied-flash .copy-chip {
+    background: var(--mint);
+    border-color: var(--mint);
+    color: #FFFFFF;
+  }
+
+  .totp-box {
+    position: relative;
+    background: var(--inner-bg);
+    border: 1.5px solid var(--inner-border);
+    border-radius: 17px;
+    padding: 12px 13px 11px;
+    cursor: pointer;
+    user-select: none;
+    transition: background 0.16s ease, border-color 0.16s ease, transform 0.1s ease;
+  }
+
+  .totp-box:active {
+    transform: scale(0.985);
+  }
+
+  .totp-box.copied-flash {
+    background: var(--mint-soft);
+    border-color: var(--mint);
+  }
+
+  .totp-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 5px;
+  }
+
+  .totp-label {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.5px;
+    color: var(--muted);
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .key-btn {
+    background: #FFFFFF;
+    border: 1px solid #DCEAF6;
+    color: var(--muted);
+    border-radius: 9px;
+    padding: 4px 8px;
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .key-btn:active {
+    background: var(--primary-soft);
+    color: var(--primary-text);
+  }
+
+  .totp-code-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 9px;
+  }
+
+  .totp-code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 27px;
+    font-weight: 800;
+    letter-spacing: 3px;
+    color: var(--text);
+  }
+
+  .totp-box.copied-flash .totp-code {
+    color: var(--mint-text);
+  }
+
+  .totp-copy-tag {
+    font-size: 12px;
+    font-weight: 700;
+    background: var(--primary-soft);
+    color: var(--primary-text);
+    padding: 6px 12px;
+    border-radius: 10px;
+  }
+
+  .totp-box.copied-flash .totp-copy-tag {
+    background: var(--mint);
+    color: #FFFFFF;
+  }
+
+  .totp-timer-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .timer-track {
+    flex: 1;
+    height: 6px;
+    border-radius: 999px;
+    background: #DCEAF6;
+    overflow: hidden;
+  }
+
+  .timer-fill {
+    height: 100%;
+    border-radius: 999px;
+    background: var(--primary);
+    transition: width 0.25s linear, background-color 0.2s ease;
+  }
+
+  .timer-fill.warn {
+    background: var(--amber);
+  }
+
+  .timer-fill.crit {
+    background: var(--red);
+  }
+
+  .timer-sec {
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--muted);
+    min-width: 26px;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .empty {
+    text-align: center;
+    padding: 32px 18px;
+    color: var(--muted);
+    font-size: 14px;
+    line-height: 1.5;
+  }
+
+  .empty-icon {
+    width: 52px;
+    height: 52px;
+    border-radius: 18px;
+    background: var(--primary-soft);
+    color: var(--primary);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin: 0 auto 12px;
+  }
+
+  .toast {
+    position: fixed;
+    left: 50%;
+    bottom: 20px;
+    transform: translateX(-50%) translateY(20px);
+    background: #141D2B;
+    color: #FFFFFF;
+    padding: 10px 16px;
+    border-radius: 999px;
+    font-size: 13px;
+    font-weight: 600;
+    box-shadow: 0 10px 28px rgba(20, 29, 43, 0.22);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.18s ease, transform 0.18s ease;
+    z-index: 999;
+    max-width: 90vw;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .toast.show {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+  }
+</style>
+</head>
+<body>
+
+<!-- Device ID Lock Screen -->
+<div class="lock-screen" id="lockScreen">
+  <div class="lock-card">
+    <div class="lock-badge-icon">
+      <svg width="34" height="34" viewBox="0 0 24 24" fill="none">
+        <path d="M12 2L4 5.5V11.3C4 16.55 7.42 21.38 12 22.8C16.58 21.38 20 16.55 20 11.3V5.5L12 2Z" fill="#29A2E4"/>
+        <rect x="9" y="11" width="6" height="5" rx="1.2" fill="#FFFFFF"/>
+        <path d="M10 11V9.5C10 8.4 10.9 7.5 12 7.5C13.1 7.5 14 8.4 14 9.5V11" stroke="#FFFFFF" stroke-width="1.6" stroke-linecap="round"/>
+      </svg>
+    </div>
+
+    <div class="lock-title" id="lockTitle">Verifying Access</div>
+    <p class="lock-subtitle" id="lockMessage">Checking your Device ID with server...</p>
+
+    <div class="lock-status-pill" id="lockStatusPill">
+      <span class="spinner" id="lockSpinner"></span>
+      <span id="lockStatusText">Checking...</span>
+    </div>
+
+    <div class="device-id-box">
+      <div class="device-id-label">YOUR DEVICE ID</div>
+      <div class="device-id-val" id="deviceIdText">---- ---- ----</div>
+    </div>
+
+    <div class="btn-stack">
+      <button class="btn btn-primary" id="copyDeviceIdBtn" type="button">Copy Device ID</button>
+      <button class="btn btn-secondary" id="retryVerifyBtn" type="button">Verify Again</button>
+    </div>
+
+    <p class="lock-hint">Device ID copy kore Admin ke pathao. Approve korar por <b>Verify Again</b> e tap korlei app open hobe.</p>
+  </div>
+</div>
+
+<!-- Main App Container -->
+<div class="container" id="appRoot">
+
+  <!-- Header -->
+  <div class="header main-only">
+    <div class="app-icon">
+      <svg width="28" height="28" viewBox="0 0 24 24" fill="none">
+        <path d="M12 2L4 5.5V11.3C4 16.55 7.42 21.38 12 22.8C16.58 21.38 20 16.55 20 11.3V5.5L12 2Z" fill="#29A2E4"/>
+        <path d="M9.5 12.3L11.2 14L15 10.2" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+    </div>
+    <div class="header-text">
+      <h1>IG Quick Copy</h1>
+      <p>Floating popup &amp; Auto Login over Coinsta / IG</p>
+    </div>
+  </div>
+
+  <!-- Floating Popup Control Card -->
+  <div class="card main-only" id="popupControlCard">
+    <div class="overlay-top">
+      <span class="overlay-title" id="overlayPermTitle">Overlay permission: Ready</span>
+      <span class="status-badge" id="popupStatusBadge">Stopped</span>
+    </div>
+    <p class="overlay-desc">Start korle screen er upor floating bubble + Auto Play pill ashbe. 2FA copy korlei popup sathe sathe minimize hobe.</p>
+    <div class="btn-stack">
+      <button class="btn btn-primary" id="startPopupBtn" type="button">Start Floating Popup</button>
+      <button class="btn btn-danger" id="stopPopupBtn" type="button">Stop Floating Popup</button>
+    </div>
+  </div>
+
+  <!-- Auto Login Card -->
+  <div class="card main-only" id="autoControlCard">
+    <div class="overlay-top">
+      <span class="overlay-title" id="accPermTitle">Auto Login: Off</span>
+      <span class="status-badge need-perm" id="accStatusBadge">Setup</span>
+    </div>
+    <p class="overlay-desc" id="autoModeDesc">Full Auto: Coinsta + ADD theke login, live 2FA, Done mark kore next ID nijei chalabe.</p>
+
+    <div class="mode-switch">
+      <button class="mode-opt active" data-mode="full" id="modeFullBtn" type="button">
+        Full Auto
+        <small>Coinsta + Login + 2FA</small>
+      </button>
+      <button class="mode-opt" data-mode="semi" id="modeSemiBtn" type="button">
+        Semi-Auto
+        <small>Login + 2FA Only</small>
+      </button>
+    </div>
+
+    <div class="btn-stack">
+      <button class="btn btn-secondary" id="enableAccBtn" type="button">Enable Accessibility</button>
+      <button class="btn btn-mint" id="toggleAutoBtn" type="button" style="display:none;">Start Auto Login</button>
+    </div>
+
+    <div class="hint-note" id="restrictedHint">
+      Android 13/14+ e Accessibility blocked dekhale: <b>Phone Settings → Apps → IG Quick Copy → (top-right 3-dot) → Allow restricted settings</b> on kore abar try koro.
+    </div>
+  </div>
+
+  <!-- Compact Auto Control Card (Popup Mode Only) -->
+  <div class="card popup-only" id="popupAutoCard">
+    <div class="popup-auto-bar">
+      <div class="overlay-top" style="margin-bottom:2px;">
+        <span class="overlay-title" style="font-size:14.5px;">Auto Login Mode</span>
+        <span class="status-badge" id="popupAutoBadge">Ready</span>
+      </div>
+      <div class="popup-auto-row">
+        <button class="popup-mode-btn active" data-mode="full" id="popupFullBtn" type="button">Full Auto</button>
+        <button class="popup-mode-btn" data-mode="semi" id="popupSemiBtn" type="button">Semi-Auto</button>
+      </div>
+      <button class="btn btn-sm btn-mint" id="popupToggleAutoBtn" type="button">Start Auto</button>
+    </div>
+  </div>
+
+  <!-- Collapsible Import Card -->
+  <div class="card">
+    <div class="import-header" id="importToggle">
+      <div class="import-title-wrap">
+        <span class="import-title">Import Account List</span>
+        <span class="count-pill" id="totalBadge">0 IDs</span>
+      </div>
+      <div class="chevron open" id="importChevron">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="6 9 12 15 18 9"></polyline>
+        </svg>
+      </div>
+    </div>
+
+    <div class="import-body" id="importBody">
+      <p class="import-desc">Paste line-by-line or continuous <b>user|pass|2FA</b> list below.</p>
+
+      <div class="input-box">
+        <textarea id="listInput" placeholder="user|pass|2FA..."></textarea>
+        <button class="paste-btn" id="pasteBtn" type="button">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="9" y="9" width="13" height="13" rx="2"></rect>
+            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+          </svg>
+          Paste
+        </button>
+      </div>
+
+      <div class="btn-stack">
+        <button class="btn btn-primary" id="loadBtn" type="button">Load List</button>
+        <div class="btn-row">
+          <button class="btn btn-secondary" id="appendBtn" type="button">+ Append</button>
+          <button class="btn btn-danger" id="clearBtn" type="button">Clear All</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Search & Filter -->
+  <div class="controls" id="controlsWrap" style="display:none;">
+    <div class="search-wrap">
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="11" cy="11" r="8"></circle>
+        <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+      </svg>
+      <input class="search-input" id="searchInput" type="text" placeholder="Search username..." autocomplete="off" />
+      <button class="search-clear" id="searchClear" type="button">&times;</button>
+    </div>
+
+    <div class="filter-pills">
+      <button class="pill active" data-filter="all" id="pillAll" type="button">All (0)</button>
+      <button class="pill" data-filter="pending" id="pillPending" type="button">Pending (0)</button>
+      <button class="pill" data-filter="done" id="pillDone" type="button">Done (0)</button>
+    </div>
+  </div>
+
+  <!-- Account Cards List -->
+  <div id="cardsList"></div>
+
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(function () {
+  "use strict";
+
+  const isPopupMode = window.location.search.indexOf("mode=popup") !== -1;
+  if (isPopupMode) {
+    document.body.classList.add("popup-mode");
+  }
+
+  const STORAGE_KEY = "ig_quick_copy_accounts_v1";
+  let accounts = [];
+  let currentFilter = "all";
+  let searchQuery = "";
+  let importOpen = true;
+  let toastTimer = null;
+  let currentDeviceId = "";
+  let autoMode = "full";
+
+  const lockScreen = document.getElementById("lockScreen");
+  const appRoot = document.getElementById("appRoot");
+  const lockTitle = document.getElementById("lockTitle");
+  const lockMessage = document.getElementById("lockMessage");
+  const lockStatusPill = document.getElementById("lockStatusPill");
+  const lockSpinner = document.getElementById("lockSpinner");
+  const lockStatusText = document.getElementById("lockStatusText");
+  const deviceIdText = document.getElementById("deviceIdText");
+  const copyDeviceIdBtn = document.getElementById("copyDeviceIdBtn");
+  const retryVerifyBtn = document.getElementById("retryVerifyBtn");
+
+  function hasNativeLicenseGate() {
+    return !isPopupMode &&
+      window.AndroidBridge &&
+      typeof window.AndroidBridge.verifyAccess === "function";
+  }
+
+  function showCheckingState() {
+    if (!hasNativeLicenseGate()) return;
+    lockScreen.classList.add("visible");
+    appRoot.style.display = "none";
+    lockTitle.textContent = "Verifying Access";
+    lockMessage.textContent = "Checking your Device ID with server...";
+    lockStatusPill.className = "lock-status-pill";
+    lockSpinner.style.display = "inline-block";
+    lockStatusText.textContent = "Checking...";
+    retryVerifyBtn.disabled = true;
+  }
+
+  window.onLicenseResult = function (res) {
+    if (!hasNativeLicenseGate()) return;
+    retryVerifyBtn.disabled = false;
+
+    if (res && res.deviceId) {
+      currentDeviceId = res.deviceId;
+      deviceIdText.textContent = currentDeviceId;
+    }
+
+    if (res && res.allowed) {
+      lockScreen.classList.remove("visible");
+      appRoot.style.display = "block";
+      updateOverlayStatus();
+      updateAutoStatus();
+      renderCards();
+      return;
+    }
+
+    lockScreen.classList.add("visible");
+    appRoot.style.display = "none";
+    lockSpinner.style.display = "none";
+
+    const status = (res && res.status) || "LOCKED";
+    const msg = (res && res.message) || "Access locked. Send your Device ID to Admin.";
+
+    if (status === "EXPIRED") {
+      lockTitle.textContent = "Access Expired";
+      lockMessage.textContent = msg;
+      lockStatusPill.className = "lock-status-pill error";
+      lockStatusText.textContent = "Expired";
+    } else if (status === "NETWORK_ERROR") {
+      lockTitle.textContent = "Internet Required";
+      lockMessage.textContent = msg;
+      lockStatusPill.className = "lock-status-pill warn";
+      lockStatusText.textContent = "Offline / Retry";
+    } else {
+      lockTitle.textContent = "Access Locked";
+      lockMessage.textContent = msg;
+      lockStatusPill.className = "lock-status-pill error";
+      lockStatusText.textContent = "Not Approved";
+    }
+  };
+
+  if (copyDeviceIdBtn) {
+    copyDeviceIdBtn.addEventListener("click", () => {
+      if (!currentDeviceId) return;
+      copyText(currentDeviceId);
+      showToast("Device ID Copied: " + currentDeviceId);
+    });
+  }
+
+  if (retryVerifyBtn) {
+    retryVerifyBtn.addEventListener("click", () => {
+      if (hasNativeLicenseGate()) {
+        showCheckingState();
+        window.AndroidBridge.verifyAccess();
+      }
+    });
+  }
+
+  function sha1(bytes) {
+    const ml = bytes.length * 8;
+    const padded = new Uint8Array(((bytes.length + 9 + 63) & ~63));
+    padded.set(bytes);
+    padded[bytes.length] = 0x80;
+    const dv = new DataView(padded.buffer);
+    dv.setUint32(padded.length - 8, Math.floor(ml / 4294967296), false);
+    dv.setUint32(padded.length - 4, ml >>> 0, false);
+
+    let h0 = 0x67452301;
+    let h1 = 0xEFCDAB89;
+    let h2 = 0x98BADCFE;
+    let h3 = 0x10325476;
+    let h4 = 0xC3D2E1F0;
+    const w = new Uint32Array(80);
+
+    for (let i = 0; i < padded.length; i += 64) {
+      for (let j = 0; j < 16; j++) {
+        w[j] = dv.getUint32(i + j * 4, false);
+      }
+      for (let j = 16; j < 80; j++) {
+        const v = w[j - 3] ^ w[j - 8] ^ w[j - 14] ^ w[j - 16];
+        w[j] = ((v << 1) | (v >>> 31)) >>> 0;
+      }
+
+      let a = h0, b = h1, c = h2, d = h3, e = h4;
+      for (let j = 0; j < 80; j++) {
+        let f, k;
+        if (j < 20) {
+          f = (b & c) | ((~b) & d);
+          k = 0x5A827999;
+        } else if (j < 40) {
+          f = b ^ c ^ d;
+          k = 0x6ED9EBA1;
+        } else if (j < 60) {
+          f = (b & c) | (b & d) | (c & d);
+          k = 0x8F1BBCDC;
+        } else {
+          f = b ^ c ^ d;
+          k = 0xCA62C1D6;
+        }
+        const temp = ((((a << 5) | (a >>> 27)) >>> 0) + f + e + k + w[j]) >>> 0;
+        e = d;
+        d = c;
+        c = ((b << 30) | (b >>> 2)) >>> 0;
+        b = a;
+        a = temp;
+      }
+
+      h0 = (h0 + a) >>> 0;
+      h1 = (h1 + b) >>> 0;
+      h2 = (h2 + c) >>> 0;
+      h3 = (h3 + d) >>> 0;
+      h4 = (h4 + e) >>> 0;
+    }
+
+    const out = new Uint8Array(20);
+    const outDv = new DataView(out.buffer);
+    outDv.setUint32(0, h0, false);
+    outDv.setUint32(4, h1, false);
+    outDv.setUint32(8, h2, false);
+    outDv.setUint32(12, h3, false);
+    outDv.setUint32(16, h4, false);
+    return out;
+  }
+
+  function hmacSha1(keyBytes, msgBytes) {
+    const blockSize = 64;
+    let key = keyBytes;
+    if (key.length > blockSize) key = sha1(key);
+    const oPad = new Uint8Array(blockSize);
+    const iPad = new Uint8Array(blockSize);
+    for (let i = 0; i < blockSize; i++) {
+      const kb = i < key.length ? key[i] : 0;
+      oPad[i] = kb ^ 0x5C;
+      iPad[i] = kb ^ 0x36;
+    }
+    const inner = new Uint8Array(blockSize + msgBytes.length);
+    inner.set(iPad, 0);
+    inner.set(msgBytes, blockSize);
+    const innerHash = sha1(inner);
+
+    const outer = new Uint8Array(blockSize + 20);
+    outer.set(oPad, 0);
+    outer.set(innerHash, blockSize);
+    return sha1(outer);
+  }
+
+  function base32Decode(secret) {
+    const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+    const clean = (secret || "").toUpperCase().replace(/[^A-Z2-7]/g, "");
+    if (!clean) return null;
+    let bits = 0, value = 0;
+    const out = [];
+    for (let i = 0; i < clean.length; i++) {
+      const idx = alphabet.indexOf(clean[i]);
+      if (idx === -1) continue;
+      value = (value << 5) | idx;
+      bits += 5;
+      if (bits >= 8) {
+        out.push((value >>> (bits - 8)) & 0xFF);
+        bits -= 8;
+      }
+    }
+    return new Uint8Array(out);
+  }
+
+  function generateTOTP(secret) {
+    const keyBytes = base32Decode(secret);
+    if (!keyBytes || keyBytes.length === 0) return "------";
+    const counter = Math.floor(Date.now() / 1000 / 30);
+    const msg = new Uint8Array(8);
+    let c = counter;
+    for (let i = 7; i >= 0; i--) {
+      msg[i] = c & 0xFF;
+      c = Math.floor(c / 256);
+    }
+    const hash = hmacSha1(keyBytes, msg);
+    const offset = hash[hash.length - 1] & 0x0F;
+    const bin =
+      ((hash[offset] & 0x7F) << 24) |
+      ((hash[offset + 1] & 0xFF) << 16) |
+      ((hash[offset + 2] & 0xFF) << 8) |
+      (hash[offset + 3] & 0xFF);
+    return String(bin % 1000000).padStart(6, "0");
+  }
+
+  function formatCode(code) {
+    if (!code || code.length !== 6) return "--- ---";
+    return code.slice(0, 3) + " " + code.slice(3);
+  }
+
+  function parseAccounts(rawText) {
+    const results = [];
+    const lines = (rawText || "").split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+
+    for (const line of lines) {
+      const parts = line.split("|");
+      if (parts.length < 3) continue;
+
+      if (parts.length === 3) {
+        const u = parts[0].trim();
+        const p = parts[1].trim();
+        const s = parts[2].replace(/\s+/g, "").trim();
+        if (u) results.push({ user: u, pass: p, secret: s });
+      } else {
+        const lastClean = parts[parts.length - 1].replace(/\s+/g, "").trim();
+        const defaultLen = lastClean.length >= 26 ? 32 : 16;
+
+        const splitSecretUser = (chunk) => {
+          let collected = "";
+          let idx = 0;
+          while (idx < chunk.length && collected.length < defaultLen) {
+            const ch = chunk[idx];
+            if (/[A-Z2-7]/.test(ch)) {
+              collected += ch;
+              idx++;
+            } else if (ch === " ") {
+              idx++;
+            } else {
+              break;
+            }
+          }
+          if (collected.length === defaultLen) {
+            return [collected, chunk.slice(idx).trim()];
+          }
+          const m = chunk.match(/^([A-Z2-7 ]{32,39}|[A-Z2-7]{16})(.*)$/);
+          if (m) return [m[1].replace(/\s+/g, ""), m[2].trim()];
+          return [chunk.slice(0, 16).trim(), chunk.slice(16).trim()];
+        };
+
+        let curUser = parts[0].trim();
+        let i = 1;
+        while (i < parts.length) {
+          const curPass = parts[i].trim();
+          if (i + 1 >= parts.length) break;
+
+          if (i + 1 === parts.length - 1) {
+            const curSecret = parts[i + 1].replace(/\s+/g, "").trim();
+            if (curUser) results.push({ user: curUser, pass: curPass, secret: curSecret });
+            break;
+          } else {
+            const [sec, nextUser] = splitSecretUser(parts[i + 1]);
+            if (curUser) results.push({ user: curUser, pass: curPass, secret: sec });
+            curUser = nextUser;
+            i += 2;
+          }
+        }
+      }
+    }
+    return results;
+  }
+
+  function copyText(text) {
+    if (window.AndroidBridge && typeof window.AndroidBridge.copyText === "function") {
+      try {
+        window.AndroidBridge.copyText(String(text));
+        if (typeof window.AndroidBridge.vibrateLight === "function") {
+          window.AndroidBridge.vibrateLight();
+        }
+        return true;
+      } catch (e) {}
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(String(text)).catch(() => fallbackCopy(String(text)));
+      return true;
+    }
+    return fallbackCopy(String(text));
+  }
+
+  function fallbackCopy(text) {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.focus();
+    ta.select();
+    let ok = false;
+    try { ok = document.execCommand("copy"); } catch (e) {}
+    document.body.removeChild(ta);
+    return ok;
+  }
+
+  async function pasteFromClipboard() {
+    if (window.AndroidBridge && typeof window.AndroidBridge.readClipboard === "function") {
+      try { return window.AndroidBridge.readClipboard() || ""; } catch (e) {}
+    }
+    if (navigator.clipboard && navigator.clipboard.readText) {
+      try { return await navigator.clipboard.readText(); } catch (e) {}
+    }
+    return "";
+  }
+
+  function saveAccounts() {
+    const json = JSON.stringify(accounts);
+    if (window.AndroidBridge && typeof window.AndroidBridge.saveData === "function") {
+      try { window.AndroidBridge.saveData(json); } catch (e) {}
+    }
+    try { localStorage.setItem(STORAGE_KEY, json); } catch (e) {}
+  }
+
+  function loadAccounts() {
+    let raw = "";
+    if (window.AndroidBridge && typeof window.AndroidBridge.loadData === "function") {
+      try { raw = window.AndroidBridge.loadData() || ""; } catch (e) {}
+    }
+    if (!raw) {
+      try { raw = localStorage.getItem(STORAGE_KEY) || ""; } catch (e) {}
+    }
+    if (raw) {
+      try {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          accounts = parsed;
+          return;
+        }
+      } catch (e) {}
+    }
+    accounts = [];
+  }
+
+  function updateOverlayStatus() {
+    if (isPopupMode) return;
+    const titleEl = document.getElementById("overlayPermTitle");
+    const badgeEl = document.getElementById("popupStatusBadge");
+    if (!titleEl || !badgeEl) return;
+
+    if (!window.AndroidBridge) {
+      const card = document.getElementById("popupControlCard");
+      if (card) card.style.display = "none";
+      return;
+    }
+
+    let hasPerm = false, running = false;
+    try {
+      if (typeof window.AndroidBridge.hasOverlayPermission === "function") {
+        hasPerm = !!window.AndroidBridge.hasOverlayPermission();
+      }
+      if (typeof window.AndroidBridge.isPopupRunning === "function") {
+        running = !!window.AndroidBridge.isPopupRunning();
+      }
+    } catch (e) {}
+
+    titleEl.textContent = hasPerm ? "Overlay permission: Ready" : "Overlay permission: Required";
+    if (running) {
+      badgeEl.textContent = "Running";
+      badgeEl.className = "status-badge running";
+    } else if (!hasPerm) {
+      badgeEl.textContent = "Allow";
+      badgeEl.className = "status-badge need-perm";
+    } else {
+      badgeEl.textContent = "Ready";
+      badgeEl.className = "status-badge";
+    }
+  }
+
+  function applyModeUI(mode) {
+    autoMode = (mode === "semi") ? "semi" : "full";
+    const mf = document.getElementById("modeFullBtn");
+    const ms = document.getElementById("modeSemiBtn");
+    const desc = document.getElementById("autoModeDesc");
+    if (mf && ms) {
+      mf.classList.toggle("active", autoMode === "full");
+      ms.classList.toggle("active", autoMode === "semi");
+    }
+    if (desc) {
+      desc.textContent = autoMode === "full"
+        ? "Full Auto: Coinsta + ADD theke login, live 2FA, Done mark kore next ID nijei chalabe."
+        : "Semi-Auto: Tumi Coinsta + ADD diba, Instagram login screen ashlei User, Pass & 2FA auto dibe.";
+    }
+    const pf = document.getElementById("popupFullBtn");
+    const ps = document.getElementById("popupSemiBtn");
+    if (pf && ps) {
+      pf.classList.toggle("active", autoMode === "full");
+      ps.classList.toggle("active", autoMode === "semi");
+    }
+  }
+
+  function updateAutoStatus() {
+    if (!window.AndroidBridge) {
+      const ac = document.getElementById("autoControlCard");
+      if (ac) ac.style.display = "none";
+      const pac = document.getElementById("popupAutoCard");
+      if (pac) pac.style.display = "none";
+      return;
+    }
+
+    let accEnabled = false, autoRunning = false, mode = "full", statusLabel = "";
+    try {
+      if (typeof window.AndroidBridge.isAccessibilityEnabled === "function") {
+        accEnabled = !!window.AndroidBridge.isAccessibilityEnabled();
+      }
+      if (typeof window.AndroidBridge.isAutoRunning === "function") {
+        autoRunning = !!window.AndroidBridge.isAutoRunning();
+      }
+      if (typeof window.AndroidBridge.getAutoMode === "function") {
+        mode = window.AndroidBridge.getAutoMode() || "full";
+      }
+      if (typeof window.AndroidBridge.getAutoStatusText === "function") {
+        statusLabel = window.AndroidBridge.getAutoStatusText() || "";
+      }
+    } catch (e) {}
+
+    applyModeUI(mode);
+
+    const accTitle = document.getElementById("accPermTitle");
+    const accBadge = document.getElementById("accStatusBadge");
+    const enableBtn = document.getElementById("enableAccBtn");
+    const toggleBtn = document.getElementById("toggleAutoBtn");
+    const hintNote = document.getElementById("restrictedHint");
+
+    if (accTitle && accBadge && enableBtn && toggleBtn) {
+      if (!accEnabled) {
+        accTitle.textContent = "Accessibility: Off";
+        accBadge.textContent = "Required";
+        accBadge.className = "status-badge need-perm";
+        enableBtn.style.display = "inline-flex";
+        toggleBtn.style.display = "none";
+        if (hintNote) hintNote.style.display = "block";
+      } else {
+        accTitle.textContent = autoRunning
+          ? ("Auto Running" + (statusLabel ? ": " + statusLabel : ""))
+          : "Accessibility: Ready";
+        accBadge.textContent = autoRunning ? "Running" : "Ready";
+        accBadge.className = autoRunning ? "status-badge running" : "status-badge";
+        enableBtn.style.display = "none";
+        toggleBtn.style.display = "inline-flex";
+        toggleBtn.textContent = autoRunning
+          ? "Stop Auto Login"
+          : (autoMode === "full" ? "Start Full Auto" : "Start Semi-Auto");
+        toggleBtn.className = autoRunning ? "btn btn-danger" : "btn btn-mint";
+        if (hintNote) hintNote.style.display = "none";
+      }
+    }
+
+    const pBadge = document.getElementById("popupAutoBadge");
+    const pToggle = document.getElementById("popupToggleAutoBtn");
+    if (pBadge && pToggle) {
+      if (!accEnabled) {
+        pBadge.textContent = "Enable Acc";
+        pBadge.className = "status-badge need-perm";
+        pToggle.textContent = "Enable Accessibility";
+        pToggle.className = "btn btn-sm btn-secondary";
+      } else if (autoRunning) {
+        pBadge.textContent = statusLabel || "Running";
+        pBadge.className = "status-badge running";
+        pToggle.textContent = "Stop Auto";
+        pToggle.className = "btn btn-sm btn-danger";
+      } else {
+        pBadge.textContent = "Ready";
+        pBadge.className = "status-badge";
+        pToggle.textContent = autoMode === "full" ? "Start Full Auto" : "Start Semi-Auto";
+        pToggle.className = "btn btn-sm btn-mint";
+      }
+    }
+  }
+
+  window.refreshFromNative = function () {
+    loadAccounts();
+    if (isPopupMode) setImportOpen(accounts.length === 0);
+    updateOverlayStatus();
+    updateAutoStatus();
+    renderCards();
+  };
+
+  window.updateOverlayStatus = updateOverlayStatus;
+  window.updateAutoStatus = updateAutoStatus;
+
+  function showToast(msg) {
+    const t = document.getElementById("toast");
+    t.textContent = msg;
+    t.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => t.classList.remove("show"), 1500);
+  }
+
+  function escapeHtml(str) {
+    return String(str)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  const importBody = document.getElementById("importBody");
+  const importChevron = document.getElementById("importChevron");
+  const totalBadge = document.getElementById("totalBadge");
+  const controlsWrap = document.getElementById("controlsWrap");
+  const cardsList = document.getElementById("cardsList");
+  const listInput = document.getElementById("listInput");
+  const searchInput = document.getElementById("searchInput");
+  const searchClear = document.getElementById("searchClear");
+
+  function setImportOpen(open) {
+    importOpen = open;
+    importBody.classList.toggle("hidden", !open);
+    importChevron.classList.toggle("open", open);
+  }
+
+  function updateCounts() {
+    const total = accounts.length;
+    const done = accounts.filter(a => a.done).length;
+    const pending = total - done;
+    totalBadge.textContent = total + (total === 1 ? " ID" : " IDs");
+    controlsWrap.style.display = total > 0 ? "flex" : "none";
+    document.getElementById("pillAll").textContent = "All (" + total + ")";
+    document.getElementById("pillPending").textContent = "Pending (" + pending + ")";
+    document.getElementById("pillDone").textContent = "Done (" + done + ")";
+  }
+
+  function getFiltered() {
+    const q = searchQuery.trim().toLowerCase();
+    return accounts
+      .map((acc, idx) => ({ acc, idx }))
+      .filter(({ acc }) => {
+        if (currentFilter === "pending" && acc.done) return false;
+        if (currentFilter === "done" && !acc.done) return false;
+        if (q && !acc.user.toLowerCase().includes(q)) return false;
+        return true;
+      });
+  }
+
+  function renderCards() {
+    updateCounts();
+    const list = getFiltered();
+
+    if (accounts.length === 0) {
+      cardsList.innerHTML =
+        '<div class="card empty">' +
+          '<div class="empty-icon">' +
+            '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+              '<rect x="9" y="9" width="13" height="13" rx="2"></rect>' +
+              '<path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>' +
+            '</svg>' +
+          '</div>' +
+          '<b>No accounts loaded yet</b><br>Paste your list above and tap <b>Load List</b>.' +
+        '</div>';
+      return;
+    }
+
+    if (list.length === 0) {
+      cardsList.innerHTML = '<div class="card empty">No matching accounts found.</div>';
+      return;
+    }
+
+    const secLeft = 30 - (Math.floor(Date.now() / 1000) % 30);
+    const pct = (secLeft / 30) * 100;
+    const barClass = secLeft <= 4 ? "crit" : (secLeft <= 7 ? "warn" : "");
+
+    cardsList.innerHTML = list.map(({ acc, idx }) => {
+      const code = generateTOTP(acc.secret);
+      return (
+        '<div class="acc-card' + (acc.done ? ' is-done' : '') + '" data-id="' + acc.id + '">' +
+          '<div class="acc-top">' +
+            '<span class="acc-idx">#' + (idx + 1) + '</span>' +
+            '<div class="acc-actions">' +
+              '<button class="done-btn' + (acc.done ? ' done' : '') + '" data-action="done" type="button">' +
+                (acc.done ? '&#10003; Done' : 'Mark Done') +
+              '</button>' +
+              '<button class="del-btn" data-action="delete" type="button" aria-label="Delete">&times;</button>' +
+            '</div>' +
+          '</div>' +
+
+          '<div class="copy-row" data-copy="user">' +
+            '<div class="row-left">' +
+              '<div class="row-label">USERNAME <span class="copied-dot' + (acc.cUser ? ' show' : '') + '"></span></div>' +
+              '<div class="row-value">' + escapeHtml(acc.user) + '</div>' +
+            '</div>' +
+            '<span class="copy-chip">Copy</span>' +
+          '</div>' +
+
+          '<div class="copy-row" data-copy="pass">' +
+            '<div class="row-left">' +
+              '<div class="row-label">PASSWORD <span class="copied-dot' + (acc.cPass ? ' show' : '') + '"></span></div>' +
+              '<div class="row-value">' + escapeHtml(acc.pass) + '</div>' +
+            '</div>' +
+            '<span class="copy-chip">Copy</span>' +
+          '</div>' +
+
+          '<div class="totp-box" data-copy="totp">' +
+            '<div class="totp-head">' +
+              '<span class="totp-label">2FA LOGIN CODE <span class="copied-dot' + (acc.c2fa ? ' show' : '') + '"></span></span>' +
+              '<button class="key-btn" data-copy="secret" type="button">Key</button>' +
+            '</div>' +
+            '<div class="totp-code-row">' +
+              '<span class="totp-code" data-secret="' + escapeHtml(acc.secret) + '">' + formatCode(code) + '</span>' +
+              '<span class="totp-copy-tag">Copy</span>' +
+            '</div>' +
+            '<div class="totp-timer-row">' +
+              '<div class="timer-track"><div class="timer-fill ' + barClass + '" style="width:' + pct + '%"></div></div>' +
+              '<span class="timer-sec">' + secLeft + 's</span>' +
+            '</div>' +
+          '</div>' +
+        '</div>'
+      );
+    }).join("");
+  }
+
+  let lastWindow = Math.floor(Date.now() / 1000 / 30);
+  function tickTOTP() {
+    const nowSec = Math.floor(Date.now() / 1000);
+    const curWindow = Math.floor(nowSec / 30);
+    const secLeft = 30 - (nowSec % 30);
+    const pct = (secLeft / 30) * 100;
+    const barClass = secLeft <= 4 ? "crit" : (secLeft <= 7 ? "warn" : "");
+
+    const fills = document.querySelectorAll(".timer-fill");
+    const secs = document.querySelectorAll(".timer-sec");
+    for (let i = 0; i < fills.length; i++) {
+      fills[i].style.width = pct + "%";
+      fills[i].className = "timer-fill" + (barClass ? " " + barClass : "");
+    }
+    for (let i = 0; i < secs.length; i++) {
+      secs[i].textContent = secLeft + "s";
+    }
+
+    if (curWindow !== lastWindow) {
+      lastWindow = curWindow;
+      const codeEls = document.querySelectorAll(".totp-code");
+      for (let i = 0; i < codeEls.length; i++) {
+        const sec = codeEls[i].getAttribute("data-secret");
+        codeEls[i].textContent = formatCode(generateTOTP(sec));
+      }
+    }
+  }
+
+  function flashElement(el, tagSelector, originalLabel) {
+    el.classList.add("copied-flash");
+    const tag = el.querySelector(tagSelector);
+    if (tag) tag.textContent = "Copied!";
+    const dot = el.querySelector(".copied-dot");
+    if (dot) dot.classList.add("show");
+
+    clearTimeout(el._flashTimer);
+    el._flashTimer = setTimeout(() => {
+      el.classList.remove("copied-flash");
+      if (tag) tag.textContent = originalLabel;
+    }, 900);
+  }
+
+  const startPopupBtn = document.getElementById("startPopupBtn");
+  const stopPopupBtn = document.getElementById("stopPopupBtn");
+  if (startPopupBtn) {
+    startPopupBtn.addEventListener("click", () => {
+      if (window.AndroidBridge && typeof window.AndroidBridge.startPopup === "function") {
+        window.AndroidBridge.startPopup();
+      } else {
+        showToast("Install Android APK to use Floating Popup");
+      }
+    });
+  }
+  if (stopPopupBtn) {
+    stopPopupBtn.addEventListener("click", () => {
+      if (window.AndroidBridge && typeof window.AndroidBridge.stopPopup === "function") {
+        window.AndroidBridge.stopPopup();
+      } else {
+        showToast("Floating popup stopped");
+      }
+    });
+  }
+
+  function selectMode(mode) {
+    applyModeUI(mode);
+    if (window.AndroidBridge && typeof window.AndroidBridge.setAutoMode === "function") {
+      window.AndroidBridge.setAutoMode(mode);
+    }
+    updateAutoStatus();
+  }
+
+  document.querySelectorAll("[data-mode]").forEach(btn => {
+    btn.addEventListener("click", () => selectMode(btn.getAttribute("data-mode")));
+  });
+
+  const enableAccBtn = document.getElementById("enableAccBtn");
+  if (enableAccBtn) {
+    enableAccBtn.addEventListener("click", () => {
+      if (window.AndroidBridge && typeof window.AndroidBridge.openAccessibilitySettings === "function") {
+        window.AndroidBridge.openAccessibilitySettings();
+      }
+    });
+  }
+
+  function handleToggleAuto() {
+    if (!window.AndroidBridge) return;
+    if (typeof window.AndroidBridge.isAccessibilityEnabled === "function" &&
+        !window.AndroidBridge.isAccessibilityEnabled()) {
+      window.AndroidBridge.openAccessibilitySettings();
+      return;
+    }
+    if (typeof window.AndroidBridge.toggleAuto === "function") {
+      window.AndroidBridge.toggleAuto();
+      setTimeout(updateAutoStatus, 180);
+    }
+  }
+
+  const toggleAutoBtn = document.getElementById("toggleAutoBtn");
+  if (toggleAutoBtn) toggleAutoBtn.addEventListener("click", handleToggleAuto);
+
+  const popupToggleAutoBtn = document.getElementById("popupToggleAutoBtn");
+  if (popupToggleAutoBtn) popupToggleAutoBtn.addEventListener("click", handleToggleAuto);
+
+  document.getElementById("importToggle").addEventListener("click", () => setImportOpen(!importOpen));
+
+  document.getElementById("pasteBtn").addEventListener("click", async () => {
+    const txt = await pasteFromClipboard();
+    if (txt) {
+      listInput.value = txt;
+      showToast("Pasted from clipboard");
+    } else {
+      listInput.focus();
+      showToast("Clipboard is empty");
+    }
+  });
+
+  function importList(mode) {
+    const raw = listInput.value.trim();
+    if (!raw) {
+      showToast("Paste your list first");
+      return;
+    }
+    const parsed = parseAccounts(raw);
+    if (parsed.length === 0) {
+      showToast("No valid user|pass|2FA found");
+      return;
+    }
+    const now = Date.now();
+    const mapped = parsed.map((item, i) => ({
+      id: now + "_" + i + "_" + Math.random().toString(36).slice(2, 6),
+      user: item.user,
+      pass: item.pass,
+      secret: item.secret,
+      done: false,
+      cUser: false,
+      cPass: false,
+      c2fa: false
+    }));
+
+    if (mode === "replace") {
+      accounts = mapped;
+      showToast("Loaded " + mapped.length + " accounts");
+    } else {
+      accounts = accounts.concat(mapped);
+      showToast("Added " + mapped.length + " accounts");
+    }
+    listInput.value = "";
+    saveAccounts();
+    setImportOpen(false);
+    renderCards();
+  }
+
+  document.getElementById("loadBtn").addEventListener("click", () => importList("replace"));
+  document.getElementById("appendBtn").addEventListener("click", () => importList("append"));
+
+  document.getElementById("clearBtn").addEventListener("click", () => {
+    if (accounts.length === 0 && !listInput.value) {
+      showToast("List is already empty");
+      return;
+    }
+    accounts = [];
+    listInput.value = "";
+    searchQuery = "";
+    searchInput.value = "";
+    searchClear.classList.remove("show");
+    saveAccounts();
+    renderCards();
+    showToast("Cleared all accounts");
+  });
+
+  searchInput.addEventListener("input", () => {
+    searchQuery = searchInput.value;
+    searchClear.classList.toggle("show", searchQuery.length > 0);
+    renderCards();
+  });
+
+  searchClear.addEventListener("click", () => {
+    searchQuery = "";
+    searchInput.value = "";
+    searchClear.classList.remove("show");
+    renderCards();
+  });
+
+  document.querySelectorAll(".pill").forEach(btn => {
+    btn.addEventListener("click", () => {
+      currentFilter = btn.getAttribute("data-filter");
+      document.querySelectorAll(".pill").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      renderCards();
+    });
+  });
+
+  cardsList.addEventListener("click", (e) => {
+    const card = e.target.closest(".acc-card");
+    if (!card) return;
+    const id = card.getAttribute("data-id");
+    const acc = accounts.find(a => a.id === id);
+    if (!acc) return;
+
+    const keyBtn = e.target.closest('[data-copy="secret"]');
+    if (keyBtn) {
+      e.stopPropagation();
+      copyText(acc.secret);
+      showToast("Copied 2FA Key");
+      return;
+    }
+
+    const actionBtn = e.target.closest("[data-action]");
+    if (actionBtn) {
+      const action = actionBtn.getAttribute("data-action");
+      if (action === "done") {
+        acc.done = !acc.done;
+        saveAccounts();
+        renderCards();
+        showToast(acc.done ? "Marked Done" : "Marked Pending");
+      } else if (action === "delete") {
+        accounts = accounts.filter(a => a.id !== id);
+        saveAccounts();
+        renderCards();
+        showToast("Removed account");
+      }
+      return;
+    }
+
+    const copyEl = e.target.closest("[data-copy]");
+    if (!copyEl) return;
+    const type = copyEl.getAttribute("data-copy");
+
+    if (type === "user") {
+      copyText(acc.user);
+      acc.cUser = true;
+      saveAccounts();
+      flashElement(copyEl, ".copy-chip", "Copy");
+      showToast("Copied Username: " + acc.user);
+    } else if (type === "pass") {
+      copyText(acc.pass);
+      acc.cPass = true;
+      saveAccounts();
+      flashElement(copyEl, ".copy-chip", "Copy");
+      showToast("Copied Password");
+    } else if (type === "totp") {
+      const code = generateTOTP(acc.secret);
+      copyText(code);
+      acc.c2fa = true;
+      saveAccounts();
+      flashElement(copyEl, ".totp-copy-tag", "Copy");
+
+      if (window.AndroidBridge && typeof window.AndroidBridge.on2faCopied === "function") {
+        window.AndroidBridge.on2faCopied(code);
+      } else {
+        showToast("Copied 2FA: " + code);
+      }
+    }
+  });
+
+  loadAccounts();
+  setImportOpen(accounts.length === 0);
+  updateOverlayStatus();
+  updateAutoStatus();
+  renderCards();
+  setInterval(tickTOTP, 1000);
+
+  if (hasNativeLicenseGate()) {
+    try {
+      currentDeviceId = window.AndroidBridge.getDeviceId() || "";
+      if (currentDeviceId) deviceIdText.textContent = currentDeviceId;
+    } catch (e) {}
+    showCheckingState();
+    window.AndroidBridge.verifyAccess();
+  }
+})();
+</script>
+</body>
+</html>
