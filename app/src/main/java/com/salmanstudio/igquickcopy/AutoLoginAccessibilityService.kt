@@ -129,6 +129,8 @@ class AutoLoginAccessibilityService : AccessibilityService() {
 
     private var setupDismissAttempts = 0
     private var waitingForLoginFinish = false
+    private var waitingForSuspendedDismiss = false
+    private var waitingForErrorModalDismiss = false
     private var cooldownUntil = 0L
     private var lastProgressAt = 0L
     private var gestureBusy = false
@@ -205,6 +207,8 @@ class AutoLoginAccessibilityService : AccessibilityService() {
             }
             isAutoRunning = true
             gestureBusy = false
+            waitingForSuspendedDismiss = false
+            waitingForErrorModalDismiss = false
             cooldownUntil = 0L
             lastProgressAt = System.currentTimeMillis()
             val mode = PrefsStore.getAutoMode(this)
@@ -220,6 +224,8 @@ class AutoLoginAccessibilityService : AccessibilityService() {
         handler.post {
             isAutoRunning = false
             gestureBusy = false
+            waitingForSuspendedDismiss = false
+            waitingForErrorModalDismiss = false
             handler.removeCallbacks(tickRunnable)
             resetAccountProgress()
             activeAccount = null
@@ -326,6 +332,21 @@ class AutoLoginAccessibilityService : AccessibilityService() {
             "this account has been suspended by instagram"
         ) && hasAny("refresh", "please enter a different account", "suspended by instagram")
 
+        val isIgErrorModal = hasAny(
+            "can't find account",
+            "we can't find an account",
+            "incorrect password",
+            "the password you entered is incorrect",
+            "password was incorrect"
+        ) && hasAny("try again", "sign up", "get code")
+
+        if (!isAccountSuspendedPopup) {
+            waitingForSuspendedDismiss = false
+        }
+        if (!isIgErrorModal) {
+            waitingForErrorModalDismiss = false
+        }
+
         val is2faScreen = hasAny(
             "go to your authentication",
             "enter the 6-digit code",
@@ -380,13 +401,16 @@ class AutoLoginAccessibilityService : AccessibilityService() {
         }
 
         // ---------------------------------------------------------
-        // 0b. Coinsta "Account Suspended" Popup -> Skip ID & Click Refresh
+        // 0b. Coinsta "Account Suspended" Popup -> Skip ONCE & Click Refresh
         // ---------------------------------------------------------
         if (isAccountSuspendedPopup) {
-            sessionSkippedIds.add(acc.id)
-            Toast.makeText(this, "Suspended #${acc.index} (${acc.user}) - Refreshing", Toast.LENGTH_SHORT).show()
-            resetAccountProgress()
-            activeAccount = PrefsStore.getNextPendingAccount(this, sessionSkippedIds)
+            if (!waitingForSuspendedDismiss) {
+                waitingForSuspendedDismiss = true
+                sessionSkippedIds.add(acc.id)
+                Toast.makeText(this, "Suspended #${acc.index} (${acc.user}) - Refreshing", Toast.LENGTH_SHORT).show()
+                resetAccountProgress()
+                activeAccount = PrefsStore.getNextPendingAccount(this, sessionSkippedIds)
+            }
 
             val refreshBtn = findSmallestButtonByText(nodes, "refresh", minTop = (screenH * 0.35f).toInt())
                 ?: findBestWebButton(nodes, "refresh", minTop = (screenH * 0.35f).toInt(), screenH = screenH)
@@ -402,7 +426,38 @@ class AutoLoginAccessibilityService : AccessibilityService() {
                 return
             }
             updateStatus("Skip -> #${activeAccount!!.index}")
-            setCooldown(2000L)
+            setCooldown(2200L)
+            return
+        }
+
+        // ---------------------------------------------------------
+        // 0c. Instagram "Can't find account" / "Incorrect Password" Modal
+        //     -> Skip ONCE & Click "Try again" to return to login form
+        // ---------------------------------------------------------
+        if (isIgErrorModal) {
+            if (!waitingForErrorModalDismiss) {
+                waitingForErrorModalDismiss = true
+                sessionSkippedIds.add(acc.id)
+                Toast.makeText(this, "Skip #${acc.index} (${acc.user}): Invalid ID/Pass", Toast.LENGTH_SHORT).show()
+                resetAccountProgress()
+                activeAccount = PrefsStore.getNextPendingAccount(this, sessionSkippedIds)
+            }
+
+            val tryAgainBtn = findBestWebButton(nodes, "try again", minTop = (screenH * 0.35f).toInt(), screenH = screenH)
+                ?: findSmallestButtonByText(nodes, "try again", minTop = (screenH * 0.35f).toInt())
+            if (tryAgainBtn != null) {
+                tapAndClickWebButton(tryAgainBtn, screenW, "TryAgain")
+            } else {
+                tapPoint(screenW * 0.50f, screenH * 0.60f, "TryAgain")
+            }
+
+            markProgress()
+            if (activeAccount == null) {
+                stopAuto("No more pending accounts")
+                return
+            }
+            updateStatus("Skip -> #${activeAccount!!.index}")
+            setCooldown(1600L)
             return
         }
 
@@ -996,7 +1051,7 @@ class AutoLoginAccessibilityService : AccessibilityService() {
         val low = t.lowercase(Locale.US)
         if (low.contains("username") || low.contains("mobile number") || low.contains("email")) return false
         if (snap.hint.isNotEmpty() && low == snap.hint.trim().lowercase(Locale.US)) return false
-        return t.equals(expectedUser, ignoreCase = true) || t.length >= 3
+        return t.equals(expectedUser, ignoreCase = true)
     }
 
     private fun isPassPopulated(snap: NodeSnap): Boolean {

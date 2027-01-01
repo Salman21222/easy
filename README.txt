@@ -1,9 +1,9 @@
-IG Quick Copy v1.9 (Fixed Signing Key + Permanent Device ID + Direct Updates)
-=============================================================================
+IG Quick Copy v1.10 (Fixed Double-Skip on Suspended + Auto-Skip Can't Find Account / Incorrect Password)
+========================================================================================================
 
-New in v1.9:
-- Added fixed signing keystore (app/igquickcopy-fixed.jks) for both debug and release builds
-- Your Device ID will NEVER change again after uninstalling/reinstalling
-- Future APK updates can be installed directly over the existing app without uninstalling first
-- Includes v1.8 Auto-Skip & Refresh on "Account Suspended" popup
-- All 5 approved devices preserved in allowed.json
+Fixes in v1.10:
+- Fixed double-skip bug: When "Account Suspended" popup appears, only the suspended ID is skipped (never skips the next ID while waiting for Refresh).
+- Auto-detects Instagram "Can't find account" and "Incorrect Password" popups, skips that ID once, taps "Try again", and immediately fills the next ID.
+- Fixed username field check so old username is cleanly overwritten after "Try again".
+- Uses the same fixed signing key (app/igquickcopy-fixed.jks) -> Direct Update over v1.9 without uninstalling!
+- All 11 approved devices preserved in allowed.json.
