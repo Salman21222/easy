@@ -321,6 +321,11 @@ class AutoLoginAccessibilityService : AccessibilityService() {
         val isSaveLoginPrompt = hasAny("save your login info", "save info", "turn on notifications") &&
             hasAny("not now")
 
+        val isAccountSuspendedPopup = hasAny(
+            "account suspended",
+            "this account has been suspended by instagram"
+        ) && hasAny("refresh", "please enter a different account", "suspended by instagram")
+
         val is2faScreen = hasAny(
             "go to your authentication",
             "enter the 6-digit code",
@@ -371,6 +376,33 @@ class AutoLoginAccessibilityService : AccessibilityService() {
         }
         if (acc == null) {
             stopAuto("All pending accounts completed!")
+            return
+        }
+
+        // ---------------------------------------------------------
+        // 0b. Coinsta "Account Suspended" Popup -> Skip ID & Click Refresh
+        // ---------------------------------------------------------
+        if (isAccountSuspendedPopup) {
+            sessionSkippedIds.add(acc.id)
+            Toast.makeText(this, "Suspended #${acc.index} (${acc.user}) - Refreshing", Toast.LENGTH_SHORT).show()
+            resetAccountProgress()
+            activeAccount = PrefsStore.getNextPendingAccount(this, sessionSkippedIds)
+
+            val refreshBtn = findSmallestButtonByText(nodes, "refresh", minTop = (screenH * 0.35f).toInt())
+                ?: findBestWebButton(nodes, "refresh", minTop = (screenH * 0.35f).toInt(), screenH = screenH)
+            if (refreshBtn != null) {
+                clickNativeOrTap(refreshBtn, "Refresh")
+            } else {
+                tapPoint(screenW * 0.50f, screenH * 0.595f, "Refresh")
+            }
+
+            markProgress()
+            if (activeAccount == null) {
+                stopAuto("No more pending accounts")
+                return
+            }
+            updateStatus("Skip -> #${activeAccount!!.index}")
+            setCooldown(2000L)
             return
         }
 
