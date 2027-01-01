@@ -63,6 +63,8 @@ class FloatingPopupService : Service() {
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private var bubbleView: View? = null
+    private var autoPillView: TextView? = null
+    private var autoStatusPill: TextView? = null
     private lateinit var bubbleParams: WindowManager.LayoutParams
     private var bubbleAttached = false
 
@@ -71,14 +73,25 @@ class FloatingPopupService : Service() {
     private lateinit var popupParams: WindowManager.LayoutParams
     private var popupAttached = false
 
-    private val dataSyncReceiver = object : BroadcastReceiver() {
+    private val syncReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            if (intent?.action == PrefsStore.ACTION_DATA_UPDATED) {
-                popupWebView?.post {
-                    popupWebView?.evaluateJavascript(
-                        "window.refreshFromNative && window.refreshFromNative();",
-                        null
-                    )
+            when (intent?.action) {
+                PrefsStore.ACTION_DATA_UPDATED -> {
+                    popupWebView?.post {
+                        popupWebView?.evaluateJavascript(
+                            "window.refreshFromNative && window.refreshFromNative();",
+                            null
+                        )
+                    }
+                }
+                PrefsStore.ACTION_AUTO_STATE -> {
+                    mainHandler.post {
+                        refreshBubbleAutoControls()
+                        popupWebView?.evaluateJavascript(
+                            "window.updateAutoStatus && window.updateAutoStatus();",
+                            null
+                        )
+                    }
                 }
             }
         }
@@ -96,12 +109,15 @@ class FloatingPopupService : Service() {
         createBubbleView()
         createPopupView()
         showBubble()
+        refreshBubbleAutoControls()
 
-        val filter = IntentFilter(PrefsStore.ACTION_DATA_UPDATED)
-        ContextCompat.registerReceiver(this, dataSyncReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        val filter = IntentFilter().apply {
+            addAction(PrefsStore.ACTION_DATA_UPDATED)
+            addAction(PrefsStore.ACTION_AUTO_STATE)
+        }
+        ContextCompat.registerReceiver(this, syncReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
         PrefsStore.notifyServiceState(this)
 
-        // Verify device access right when service starts
         checkLicenseOrStop()
     }
 
@@ -115,7 +131,8 @@ class FloatingPopupService : Service() {
 
     override fun onDestroy() {
         isRunning = false
-        try { unregisterReceiver(dataSyncReceiver) } catch (_: Exception) {}
+        AutoLoginAccessibilityService.stopAutoExternal(this, null)
+        try { unregisterReceiver(syncReceiver) } catch (_: Exception) {}
         detachPopup()
         detachBubble()
         try {
@@ -185,7 +202,7 @@ class FloatingPopupService : Service() {
         val notif: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_shield_notif)
             .setContentTitle("IG Quick Copy Popup Active")
-            .setContentText("Tap the floating shield bubble to copy accounts & 2FA")
+            .setContentText("Tap shield for list, or Play pill for Full/Semi Auto")
             .setOngoing(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setContentIntent(openPending)
@@ -200,41 +217,48 @@ class FloatingPopupService : Service() {
     }
 
     // ---------------------------------------------------------
-    // 1. Draggable Floating Bubble
+    // 1. Draggable Floating Shield Bubble + Quick Auto Play/Stop Pill
     // ---------------------------------------------------------
     @SuppressLint("ClickableViewAccessibility")
     private fun createBubbleView() {
-        val bubbleSize = dp(56)
+        val bubbleSize = dp(54)
         val screenW = resources.displayMetrics.widthPixels
         val screenH = resources.displayMetrics.heightPixels
-        val edgeMargin = dp(12)
+        val edgeMargin = dp(10)
 
         bubbleParams = WindowManager.LayoutParams(
-            bubbleSize,
-            bubbleSize,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
             overlayWindowType(),
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = screenW - bubbleSize - edgeMargin
-            y = (screenH * 0.34f).toInt()
+            x = screenW - dp(66) - edgeMargin
+            y = (screenH * 0.30f).toInt()
         }
 
-        val bg = GradientDrawable().apply {
+        val wrapper = LinearLayout(themedContext).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(2), dp(2), dp(2), dp(2))
+        }
+
+        // Top Shield Bubble (tap -> open popup list, drag -> move)
+        val shieldBg = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
             setColor(Color.parseColor("#FFFFFF"))
             setStroke(dp(2), Color.parseColor("#29A2E4"))
         }
-
-        val container = FrameLayout(themedContext).apply {
-            background = bg
-            elevation = dp(8).toFloat()
+        val shieldBtn = FrameLayout(themedContext).apply {
+            background = shieldBg
+            elevation = dp(7).toFloat()
+            layoutParams = LinearLayout.LayoutParams(bubbleSize, bubbleSize)
             val icon = ImageView(themedContext).apply {
                 setImageResource(R.drawable.ic_shield_bubble)
                 scaleType = ImageView.ScaleType.FIT_CENTER
-                val pad = dp(12)
+                val pad = dp(11)
                 setPadding(pad, pad, pad, pad)
             }
             addView(
@@ -246,6 +270,52 @@ class FloatingPopupService : Service() {
             )
         }
 
+        // Bottom Auto Play / Stop Pill (tap -> start/stop auto, long-press -> switch Full/Semi)
+        val autoPill = TextView(themedContext).apply {
+            text = "▶ FULL"
+            textSize = 10.5f
+            setTypeface(null, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            setPadding(dp(9), dp(5), dp(9), dp(5))
+            elevation = dp(6).toFloat()
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = dp(6)
+            }
+        }
+
+        // Live status mini-chip (shown only while Auto is running)
+        val statusChip = TextView(themedContext).apply {
+            text = ""
+            textSize = 9.5f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor("#FFFFFF"))
+            gravity = Gravity.CENTER
+            setPadding(dp(7), dp(3), dp(7), dp(3))
+            visibility = View.GONE
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(9).toFloat()
+                setColor(Color.parseColor("#CC141D2B"))
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = dp(4)
+            }
+        }
+
+        wrapper.addView(shieldBtn)
+        wrapper.addView(autoPill)
+        wrapper.addView(statusChip)
+
+        autoPillView = autoPill
+        autoStatusPill = statusChip
+
+        // Drag helper shared by shield button
         val touchSlop = ViewConfiguration.get(themedContext).scaledTouchSlop
         var initialX = 0
         var initialY = 0
@@ -253,7 +323,7 @@ class FloatingPopupService : Service() {
         var initialTouchY = 0f
         var dragging = false
 
-        container.setOnTouchListener { _, event ->
+        shieldBtn.setOnTouchListener { _, event ->
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
                     initialX = bubbleParams.x
@@ -284,12 +354,13 @@ class FloatingPopupService : Service() {
                     } else {
                         val curW = resources.displayMetrics.widthPixels
                         val curH = resources.displayMetrics.heightPixels
-                        bubbleParams.x = if (bubbleParams.x + bubbleSize / 2 < curW / 2) {
+                        val w = wrapper.width.coerceAtLeast(bubbleSize)
+                        bubbleParams.x = if (bubbleParams.x + w / 2 < curW / 2) {
                             edgeMargin
                         } else {
-                            curW - bubbleSize - edgeMargin
+                            curW - w - edgeMargin
                         }
-                        bubbleParams.y = bubbleParams.y.coerceIn(dp(48), curH - bubbleSize - dp(64))
+                        bubbleParams.y = bubbleParams.y.coerceIn(dp(44), curH - dp(120))
                         if (bubbleAttached) {
                             try { windowManager.updateViewLayout(bubbleView, bubbleParams) } catch (_: Exception) {}
                         }
@@ -300,7 +371,61 @@ class FloatingPopupService : Service() {
             }
         }
 
-        bubbleView = container
+        autoPill.setOnClickListener {
+            AutoLoginAccessibilityService.toggleAuto(this)
+            refreshBubbleAutoControls()
+        }
+
+        autoPill.setOnLongClickListener {
+            val cur = PrefsStore.getAutoMode(this)
+            val next = if (cur == PrefsStore.MODE_FULL) PrefsStore.MODE_SEMI else PrefsStore.MODE_FULL
+            PrefsStore.setAutoMode(this, next)
+            Toast.makeText(
+                this,
+                if (next == PrefsStore.MODE_FULL) "Switched to Full Auto" else "Switched to Semi-Auto",
+                Toast.LENGTH_SHORT
+            ).show()
+            refreshBubbleAutoControls()
+            true
+        }
+
+        bubbleView = wrapper
+    }
+
+    private fun refreshBubbleAutoControls() {
+        val pill = autoPillView ?: return
+        val chip = autoStatusPill ?: return
+        val running = AutoLoginAccessibilityService.isAutoRunning
+        val mode = PrefsStore.getAutoMode(this)
+
+        val bg = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(14).toFloat()
+            if (running) {
+                setColor(Color.parseColor("#EF4444"))
+                setStroke(dp(1), Color.parseColor("#FFFFFF"))
+            } else {
+                setColor(Color.parseColor("#FFFFFF"))
+                setStroke(dp(2), Color.parseColor("#14C3A8"))
+            }
+        }
+        pill.background = bg
+
+        if (running) {
+            pill.text = "■ STOP"
+            pill.setTextColor(Color.parseColor("#FFFFFF"))
+            val st = AutoLoginAccessibilityService.statusText
+            if (st.isNotBlank()) {
+                chip.text = st
+                chip.visibility = View.VISIBLE
+            } else {
+                chip.visibility = View.GONE
+            }
+        } else {
+            pill.text = if (mode == PrefsStore.MODE_SEMI) "▶ SEMI" else "▶ FULL"
+            pill.setTextColor(Color.parseColor("#0D8F7B"))
+            chip.visibility = View.GONE
+        }
     }
 
     // ---------------------------------------------------------
@@ -311,7 +436,7 @@ class FloatingPopupService : Service() {
         val screenW = resources.displayMetrics.widthPixels
         val screenH = resources.displayMetrics.heightPixels
         val popupW = (screenW * 0.92f).toInt().coerceAtMost(dp(440))
-        val popupH = (screenH * 0.64f).toInt().coerceAtLeast(dp(380))
+        val popupH = (screenH * 0.66f).toInt().coerceAtLeast(dp(390))
 
         popupParams = WindowManager.LayoutParams(
             popupW,
@@ -511,7 +636,6 @@ class FloatingPopupService : Service() {
                         null
                     )
                 }
-                // Re-verify online in background whenever bubble is opened (>60s interval)
                 if (System.currentTimeMillis() - LicenseManager.lastCheckTimeMs > 60_000L) {
                     checkLicenseOrStop()
                 }
@@ -533,6 +657,7 @@ class FloatingPopupService : Service() {
         mainHandler.post {
             detachPopup()
             showBubble()
+            refreshBubbleAutoControls()
         }
     }
 
@@ -577,8 +702,43 @@ class FloatingPopupService : Service() {
         }
 
         @JavascriptInterface
-        fun loadData(): String {
-            return PrefsStore.loadAccounts(service.applicationContext)
+        fun loadData(): String = PrefsStore.loadAccounts(service.applicationContext)
+
+        @JavascriptInterface
+        fun isAccessibilityEnabled(): Boolean {
+            return AutoLoginAccessibilityService.isEnabledInSettings(service.applicationContext)
+        }
+
+        @JavascriptInterface
+        fun openAccessibilitySettings() {
+            service.mainHandler.post {
+                service.minimizePopup()
+                AutoLoginAccessibilityService.openSettings(service)
+            }
+        }
+
+        @JavascriptInterface
+        fun getAutoMode(): String = PrefsStore.getAutoMode(service.applicationContext)
+
+        @JavascriptInterface
+        fun setAutoMode(mode: String) {
+            PrefsStore.setAutoMode(service.applicationContext, mode)
+        }
+
+        @JavascriptInterface
+        fun isAutoRunning(): Boolean = AutoLoginAccessibilityService.isAutoRunning
+
+        @JavascriptInterface
+        fun getAutoStatusText(): String = AutoLoginAccessibilityService.statusText
+
+        @JavascriptInterface
+        fun toggleAuto() {
+            service.mainHandler.post {
+                val started = AutoLoginAccessibilityService.toggleAuto(service)
+                if (started) {
+                    service.minimizePopup()
+                }
+            }
         }
 
         @JavascriptInterface

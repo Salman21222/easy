@@ -41,6 +41,11 @@ class MainActivity : AppCompatActivity() {
                         webView.evaluateJavascript("window.updateOverlayStatus && window.updateOverlayStatus();", null)
                     }
                 }
+                PrefsStore.ACTION_AUTO_STATE -> {
+                    webView.post {
+                        webView.evaluateJavascript("window.updateAutoStatus && window.updateAutoStatus();", null)
+                    }
+                }
             }
         }
     }
@@ -86,6 +91,7 @@ class MainActivity : AppCompatActivity() {
         val filter = IntentFilter().apply {
             addAction(PrefsStore.ACTION_DATA_UPDATED)
             addAction(PrefsStore.ACTION_SERVICE_STATE)
+            addAction(PrefsStore.ACTION_AUTO_STATE)
         }
         ContextCompat.registerReceiver(this, syncReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
     }
@@ -96,7 +102,6 @@ class MainActivity : AppCompatActivity() {
             webView.post {
                 webView.evaluateJavascript("window.refreshFromNative && window.refreshFromNative();", null)
             }
-            // Re-check license online if > 45 seconds passed or not currently approved
             val elapsed = System.currentTimeMillis() - LicenseManager.lastCheckTimeMs
             if (!LicenseManager.isCurrentlyApproved || elapsed > 45_000L) {
                 runLicenseVerification()
@@ -113,8 +118,11 @@ class MainActivity : AppCompatActivity() {
 
     fun runLicenseVerification() {
         LicenseManager.verifyAsync(this) { result ->
-            if (!result.allowed && FloatingPopupService.isRunning) {
-                stopService(Intent(this, FloatingPopupService::class.java))
+            if (!result.allowed) {
+                if (FloatingPopupService.isRunning) {
+                    stopService(Intent(this, FloatingPopupService::class.java))
+                }
+                AutoLoginAccessibilityService.stopAutoExternal(this, null)
             }
             if (::webView.isInitialized) {
                 val jsonPayload = result.toJsonString()
@@ -155,10 +163,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     fun stopFloatingPopup() {
+        AutoLoginAccessibilityService.stopAutoExternal(this, null)
         stopService(Intent(this, FloatingPopupService::class.java))
         Toast.makeText(this, "Floating popup stopped", Toast.LENGTH_SHORT).show()
         webView.postDelayed({
             webView.evaluateJavascript("window.updateOverlayStatus && window.updateOverlayStatus();", null)
+            webView.evaluateJavascript("window.updateAutoStatus && window.updateAutoStatus();", null)
         }, 250)
     }
 
@@ -167,9 +177,7 @@ class MainActivity : AppCompatActivity() {
         private val webView: WebView
     ) {
         @JavascriptInterface
-        fun getDeviceId(): String {
-            return LicenseManager.getDeviceId(activity.applicationContext)
-        }
+        fun getDeviceId(): String = LicenseManager.getDeviceId(activity.applicationContext)
 
         @JavascriptInterface
         fun verifyAccess() {
@@ -213,19 +221,13 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
-        fun loadData(): String {
-            return PrefsStore.loadAccounts(activity.applicationContext)
-        }
+        fun loadData(): String = PrefsStore.loadAccounts(activity.applicationContext)
 
         @JavascriptInterface
-        fun hasOverlayPermission(): Boolean {
-            return Settings.canDrawOverlays(activity)
-        }
+        fun hasOverlayPermission(): Boolean = Settings.canDrawOverlays(activity)
 
         @JavascriptInterface
-        fun isPopupRunning(): Boolean {
-            return FloatingPopupService.isRunning
-        }
+        fun isPopupRunning(): Boolean = FloatingPopupService.isRunning
 
         @JavascriptInterface
         fun startPopup() {
@@ -235,6 +237,49 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun stopPopup() {
             activity.runOnUiThread { activity.stopFloatingPopup() }
+        }
+
+        @JavascriptInterface
+        fun isAccessibilityEnabled(): Boolean {
+            return AutoLoginAccessibilityService.isEnabledInSettings(activity.applicationContext)
+        }
+
+        @JavascriptInterface
+        fun openAccessibilitySettings() {
+            activity.runOnUiThread {
+                AutoLoginAccessibilityService.openSettings(activity)
+            }
+        }
+
+        @JavascriptInterface
+        fun getAutoMode(): String = PrefsStore.getAutoMode(activity.applicationContext)
+
+        @JavascriptInterface
+        fun setAutoMode(mode: String) {
+            PrefsStore.setAutoMode(activity.applicationContext, mode)
+        }
+
+        @JavascriptInterface
+        fun isAutoRunning(): Boolean = AutoLoginAccessibilityService.isAutoRunning
+
+        @JavascriptInterface
+        fun getAutoStatusText(): String = AutoLoginAccessibilityService.statusText
+
+        @JavascriptInterface
+        fun toggleAuto() {
+            activity.runOnUiThread {
+                val started = AutoLoginAccessibilityService.toggleAuto(activity)
+                if (started) {
+                    // Automatically ensure floating bubble is visible and move app to background
+                    if (Settings.canDrawOverlays(activity) && !FloatingPopupService.isRunning) {
+                        ContextCompat.startForegroundService(
+                            activity,
+                            Intent(activity, FloatingPopupService::class.java)
+                        )
+                    }
+                    activity.moveTaskToBack(true)
+                }
+            }
         }
 
         @JavascriptInterface

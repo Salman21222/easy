@@ -19,7 +19,6 @@ import java.util.concurrent.Executors
 
 object LicenseManager {
 
-    // Configure your GitHub repo here (public repo containing allowed.json)
     private const val GITHUB_OWNER = "Salman21222"
     private const val GITHUB_REPO = "easy"
     private const val GITHUB_BRANCH = "main"
@@ -74,6 +73,9 @@ object LicenseManager {
             val result = verifySync(appContext)
             isCurrentlyApproved = result.allowed
             lastCheckTimeMs = System.currentTimeMillis()
+            if (!result.allowed) {
+                AutoLoginAccessibilityService.stopAutoExternal(appContext, "Access locked")
+            }
             mainHandler.post { callback(result) }
         }
     }
@@ -103,7 +105,6 @@ object LicenseManager {
                 "Access locked. Copy your Device ID and send it to Admin for approval."
             )
 
-            // Support "allowed" as JSONObject (recommended) or JSONArray (simple ID list)
             val allowedAny = root.opt("allowed")
             if (allowedAny is JSONArray) {
                 for (i in 0 until allowedAny.length()) {
@@ -162,7 +163,6 @@ object LicenseManager {
                 timeZone = TimeZone.getTimeZone("UTC")
             }
             val parsed = sdf.parse(clean) ?: return false
-            // Valid until the very end of the expiry date (23:59:59.999 UTC)
             val endOfDayMs = parsed.time + (24L * 60L * 60L * 1000L) - 1L
             nowMs > endOfDayMs
         } catch (_: Exception) {
@@ -172,11 +172,9 @@ object LicenseManager {
 
     private fun fetchAllowedJson(): Pair<String, Long>? {
         val ts = System.currentTimeMillis()
-        // 1. GitHub Contents API with raw accept header (instant update, zero CDN delay)
         val apiUrl = "https://api.github.com/repos/$GITHUB_OWNER/$GITHUB_REPO/contents/$ALLOWED_FILE?ref=$GITHUB_BRANCH&t=$ts"
         fetchUrl(apiUrl, isGitHubApi = true)?.let { return it }
 
-        // 2. Fallback to raw.githubusercontent.com if API is rate-limited
         val rawUrl = "https://raw.githubusercontent.com/$GITHUB_OWNER/$GITHUB_REPO/$GITHUB_BRANCH/$ALLOWED_FILE?t=$ts"
         return fetchUrl(rawUrl, isGitHubApi = false)
     }

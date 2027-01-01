@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">IG Quick Copy</string>
+    <string name="accessibility_label">IG Quick Copy Auto</string>
+    <string name="accessibility_desc">Automates Instagram login, live 2FA input, and Coinsta account switching from your loaded list.</string>
 </resources>
