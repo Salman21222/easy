@@ -8,3 +8,17 @@
     }
   }
 }
+{
+  "enabled": true,
+  "message": "Access locked. Copy your Device ID and send it to Salman for approval.",
+  "allowed": {
+    "B0DD-C45F-6ABD": {
+      "name": "My Phone",
+      "expiry": "forever"
+    },
+    "0916-0457-7920": {
+      "name": "Friend 1",
+      "expiry": "2027-02-15"
+    }
+  }
+}
