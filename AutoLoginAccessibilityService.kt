@@ -131,6 +131,7 @@ class AutoLoginAccessibilityService : AccessibilityService() {
     private var waitingForLoginFinish = false
     private var cooldownUntil = 0L
     private var lastProgressAt = 0L
+    private var gestureBusy = false
 
     private data class NodeSnap(
         val node: AccessibilityNodeInfo,
@@ -165,7 +166,7 @@ class AutoLoginAccessibilityService : AccessibilityService() {
                 runTick()
             } catch (_: Exception) {}
             if (isAutoRunning) {
-                handler.postDelayed(this, 650L)
+                handler.postDelayed(this, 600L)
             }
         }
     }
@@ -203,6 +204,7 @@ class AutoLoginAccessibilityService : AccessibilityService() {
                 return@post
             }
             isAutoRunning = true
+            gestureBusy = false
             cooldownUntil = 0L
             lastProgressAt = System.currentTimeMillis()
             val mode = PrefsStore.getAutoMode(this)
@@ -210,13 +212,14 @@ class AutoLoginAccessibilityService : AccessibilityService() {
             updateStatus("$modeTag #${activeAccount!!.index}")
             Toast.makeText(this, "$modeTag Auto Started (#${activeAccount!!.index})", Toast.LENGTH_SHORT).show()
             handler.removeCallbacks(tickRunnable)
-            handler.postDelayed(tickRunnable, 350L)
+            handler.postDelayed(tickRunnable, 300L)
         }
     }
 
     fun stopAuto(toastMsg: String?) {
         handler.post {
             isAutoRunning = false
+            gestureBusy = false
             handler.removeCallbacks(tickRunnable)
             resetAccountProgress()
             activeAccount = null
@@ -302,7 +305,7 @@ class AutoLoginAccessibilityService : AccessibilityService() {
             "connecting to instagram",
             "please wait"
         )
-        val isPostLoginRedirect = hasAny("deola=1")
+        val isPostLoginRedirect = hasAny("deola=1", "accounts/onetap")
         val isAccountManager = hasAny("account manager")
         val isNewAccountDialog = hasAny("new account") &&
             (hasAny("logged out from the current account") || hasAny("cancel"))
@@ -421,12 +424,12 @@ class AutoLoginAccessibilityService : AccessibilityService() {
             }.minByOrNull { it.area }
 
             if (setupDismissAttempts % 2 == 0 && minBtn != null) {
-                clickNodeOrTap(minBtn, preferGesture = false)
+                clickNativeOrTap(minBtn, "#${acc.index}")
             } else if (setupDismissAttempts % 2 == 0 && setupNode != null) {
                 val tapX = (screenW * 0.76f).coerceAtMost((screenW - dp(32)).toFloat())
-                tapPoint(tapX, setupNode.bounds.centerY().toFloat())
+                tapPoint(tapX, setupNode.bounds.centerY().toFloat(), "Setup")
             } else {
-                tapPoint(screenW * 0.92f, screenH * 0.72f)
+                tapPoint(screenW * 0.92f, screenH * 0.72f, "Setup")
             }
             setupDismissAttempts++
             markProgress()
@@ -438,10 +441,10 @@ class AutoLoginAccessibilityService : AccessibilityService() {
         // 2b. Dismiss Instagram "Save your login info?" / Notifications prompt
         // ---------------------------------------------------------
         if (isSaveLoginPrompt) {
-            val notNow = findSmallestButtonByText(nodes, "not now", minTop = (screenH * 0.25f).toInt())
+            val notNow = findBestWebButton(nodes, "not now", minTop = (screenH * 0.25f).toInt(), screenH = screenH)
             if (notNow != null) {
                 updateStatus("#${acc.index} Not Now")
-                clickNodeOrTap(notNow, preferGesture = true)
+                tapAndClickWebButton(notNow, screenW, "#${acc.index} NotNow")
                 waitingForLoginFinish = true
                 markProgress()
                 setCooldown(1400L)
@@ -450,8 +453,12 @@ class AutoLoginAccessibilityService : AccessibilityService() {
         }
 
         // ---------------------------------------------------------
-        // 3. Instagram 2FA Screen ("Go to your authentication")
-        //    BUTTON 3 FIX: Always use real gesture tapPoint FIRST on "Continue"
+        // 3. Instagram 2FA Screen ("Go to your authentication app")
+        //    BUTTON 3 — Unstoppable multi-layer submit:
+        //    Attempt 0: ACTION_IME_ENTER on Code field + safe WebView ACTION_CLICK on Continue
+        //    Attempt 1: Real gesture tap on Continue bounds center
+        //    Attempt 2: Real gesture tap on midpoint between "Trust this device" & "Try another way"
+        //    Attempt 3: Safe WebView ACTION_CLICK + gesture tap at (50% W, 75% H)
         // ---------------------------------------------------------
         if (is2faScreen) {
             igLandingAttempts = 0
@@ -483,44 +490,71 @@ class AutoLoginAccessibilityService : AccessibilityService() {
                 }
                 totpFillAttempts++
                 updateStatus("#${acc.index} Fill 2FA")
-                fillEditFieldRobust(codeField, code) { ok ->
+                fillEditFieldClean(codeField, code) { ok ->
                     if (ok) totpFilledOk = true
                 }
                 markProgress()
-                setCooldown(950L)
+                setCooldown(900L)
                 return
             }
 
-            if (!totpClicked || (now - totpClickedAt > 4200L && totpSubmitAttempts < 3)) {
-                val continueBtn = findSmallestButtonByText(nodes, "continue", minTop = codeField.bounds.bottom)
-                    ?: findSmallestButtonByText(nodes, "continue", minTop = (screenH * 0.25f).toInt())
+            if (!totpClicked || (now - totpClickedAt > 2400L && totpSubmitAttempts < 5)) {
+                val continueBtn = findBestWebButton(nodes, "continue", minTop = codeField.bounds.bottom, screenH = screenH)
+                    ?: findBestWebButton(nodes, "continue", minTop = (screenH * 0.25f).toInt(), screenH = screenH)
 
-                if (continueBtn != null) {
-                    updateStatus("#${acc.index} 2FA Go")
-                    // Attempt 0 & 2 -> real finger gesture tap; Attempt 1 -> ACTION_CLICK fallback
-                    clickNodeOrTap(continueBtn, preferGesture = (totpSubmitAttempts % 2 == 0))
-                    totpClicked = true
-                    totpClickedAt = now
-                    totpSubmitAttempts++
-                    waitingForLoginFinish = true
-                    markProgress()
-                    setCooldown(2000L)
-                    return
-                } else if (totpSubmitAttempts == 0) {
-                    // Fallback if "Continue" label wasn't exposed: tap centered above "Try another way"
-                    val tryAnother = findSmallestContaining(nodes, "try another way", minTop = codeField.bounds.bottom)
-                    if (tryAnother != null) {
-                        updateStatus("#${acc.index} 2FA Go")
-                        tapPoint(screenW * 0.50f, (tryAnother.bounds.top - dp(40)).toFloat())
-                        totpClicked = true
-                        totpClickedAt = now
-                        totpSubmitAttempts++
-                        waitingForLoginFinish = true
-                        markProgress()
-                        setCooldown(2000L)
-                        return
+                val attempt = totpSubmitAttempts
+                totpClicked = true
+                totpClickedAt = now
+                totpSubmitAttempts++
+                waitingForLoginFinish = true
+                markProgress()
+
+                when (attempt % 4) {
+                    0 -> {
+                        // Layer 1: Direct gesture tap on Continue button + safe button ACTION_CLICK backup
+                        if (continueBtn != null) {
+                            updateStatus("#${acc.index} 2FA Tap")
+                            tapPoint(screenW * 0.50f, continueBtn.bounds.centerY().toFloat(), "#${acc.index} 2FA")
+                        } else {
+                            val tryAnother = findSmallestContaining(nodes, "try another way", minTop = codeField.bounds.bottom)
+                            val tapY = if (tryAnother != null) (tryAnother.bounds.top - dp(40)).toFloat() else screenH * 0.75f
+                            updateStatus("#${acc.index} 2FA Tap")
+                            tapPoint(screenW * 0.50f, tapY, "#${acc.index} 2FA")
+                        }
+                    }
+                    1 -> {
+                        // Layer 2: ACTION_IME_ENTER on Code field + safe WebView button ACTION_CLICK
+                        updateStatus("#${acc.index} 2FA Ent")
+                        val entered = submitFieldWithImeEnter(codeField)
+                        if (continueBtn != null) {
+                            clickWebButtonSafe(continueBtn, screenH)
+                        }
+                        if (!entered && continueBtn == null) {
+                            tapPoint(screenW * 0.50f, screenH * 0.75f, "#${acc.index} 2FA")
+                        }
+                    }
+                    2 -> {
+                        // Layer 3: Midpoint between "Trust this device" and "Try another way"
+                        val trust = findSmallestContaining(nodes, "trust this device", minTop = codeField.bounds.bottom)
+                        val tryAnother = findSmallestContaining(nodes, "try another way", minTop = codeField.bounds.bottom)
+                        val tapY = when {
+                            trust != null && tryAnother != null -> (trust.bounds.bottom + tryAnother.bounds.top) * 0.5f
+                            tryAnother != null -> (tryAnother.bounds.top - dp(40)).toFloat()
+                            continueBtn != null -> continueBtn.bounds.centerY().toFloat()
+                            else -> screenH * 0.75f
+                        }
+                        updateStatus("#${acc.index} 2FA Mid")
+                        tapPoint(screenW * 0.50f, tapY, "#${acc.index} 2FA")
+                    }
+                    else -> {
+                        // Layer 4: Click every matching Continue node + tap fixed 75% Y
+                        updateStatus("#${acc.index} 2FA All")
+                        if (continueBtn != null) clickWebButtonSafe(continueBtn, screenH)
+                        tapPoint(screenW * 0.50f, screenH * 0.75f, "#${acc.index} 2FA")
                     }
                 }
+                setCooldown(1900L)
+                return
             } else {
                 updateStatus("#${acc.index} Loading")
             }
@@ -529,7 +563,11 @@ class AutoLoginAccessibilityService : AccessibilityService() {
 
         // ---------------------------------------------------------
         // 4. Instagram Login Form (Username + Password + Log in)
-        //    BUTTON 2 FIX: Always use real gesture tapPoint FIRST on "Log in"
+        //    BUTTON 2 — Unstoppable multi-layer submit:
+        //    Attempt 0: Real gesture tap on Log in bounds center
+        //    Attempt 1: ACTION_IME_ENTER on Password field + safe WebView ACTION_CLICK on Log in
+        //    Attempt 2: Real gesture tap on midpoint between Password & "Forgot password?"
+        //    Attempt 3: Click safe button + tap (50% W, 57% H)
         // ---------------------------------------------------------
         if (isLoginForm) {
             igLandingAttempts = 0
@@ -559,9 +597,9 @@ class AutoLoginAccessibilityService : AccessibilityService() {
             if (!userHasValue && userFillAttempts < 3) {
                 userFillAttempts++
                 updateStatus("#${acc.index} User")
-                fillEditFieldRobust(userField, acc.user) {}
+                fillEditFieldClean(userField, acc.user) {}
                 markProgress()
-                setCooldown(950L)
+                setCooldown(850L)
                 return
             }
 
@@ -569,39 +607,56 @@ class AutoLoginAccessibilityService : AccessibilityService() {
             if (!passHasValue && passFillAttempts < 3) {
                 passFillAttempts++
                 updateStatus("#${acc.index} Pass")
-                fillEditFieldRobust(passField, acc.pass) { ok ->
+                fillEditFieldClean(passField, acc.pass) { ok ->
                     if (ok) passFilledOk = true
                 }
                 markProgress()
-                setCooldown(950L)
+                setCooldown(850L)
                 return
             }
 
-            if (!loginClicked || (now - loginClickedAt > 4200L && loginSubmitAttempts < 3)) {
-                val loginBtn = findSmallestButtonByText(nodes, "log in", minTop = passField.bounds.bottom - dp(8))
-                    ?: findSmallestButtonByText(nodes, "log in", minTop = (screenH * 0.25f).toInt())
+            if (!loginClicked || (now - loginClickedAt > 2400L && loginSubmitAttempts < 5)) {
+                val loginBtn = findBestWebButton(nodes, "log in", minTop = passField.bounds.bottom - dp(6), screenH = screenH)
+                    ?: findBestWebButton(nodes, "log in", minTop = (screenH * 0.25f).toInt(), screenH = screenH)
 
-                if (loginBtn != null) {
-                    updateStatus("#${acc.index} Login")
-                    // Attempt 0 & 2 -> real finger gesture tap; Attempt 1 -> ACTION_CLICK fallback
-                    clickNodeOrTap(loginBtn, preferGesture = (loginSubmitAttempts % 2 == 0))
-                    loginClicked = true
-                    loginClickedAt = now
-                    loginSubmitAttempts++
-                    markProgress()
-                    setCooldown(2200L)
-                    return
-                } else if (loginSubmitAttempts == 0) {
-                    // Fallback if "Log in" text wasn't exposed: tap centered below Password field
-                    updateStatus("#${acc.index} Login")
-                    tapPoint(screenW * 0.50f, (passField.bounds.bottom + dp(42)).toFloat())
-                    loginClicked = true
-                    loginClickedAt = now
-                    loginSubmitAttempts++
-                    markProgress()
-                    setCooldown(2200L)
-                    return
+                val attempt = loginSubmitAttempts
+                loginClicked = true
+                loginClickedAt = now
+                loginSubmitAttempts++
+                markProgress()
+
+                when (attempt % 4) {
+                    0 -> {
+                        val tapY = loginBtn?.bounds?.centerY()?.toFloat()
+                            ?: (passField.bounds.bottom + dp(46)).toFloat()
+                        updateStatus("#${acc.index} LogTap")
+                        tapPoint(screenW * 0.50f, tapY, "#${acc.index} Log")
+                    }
+                    1 -> {
+                        updateStatus("#${acc.index} LogEnt")
+                        submitFieldWithImeEnter(passField)
+                        if (loginBtn != null) {
+                            clickWebButtonSafe(loginBtn, screenH)
+                        }
+                    }
+                    2 -> {
+                        val forgot = findSmallestContaining(nodes, "forgot password", minTop = passField.bounds.bottom)
+                        val tapY = if (forgot != null) {
+                            (passField.bounds.bottom + forgot.bounds.top) * 0.5f
+                        } else {
+                            (passField.bounds.bottom + dp(46)).toFloat()
+                        }
+                        updateStatus("#${acc.index} LogMid")
+                        tapPoint(screenW * 0.50f, tapY, "#${acc.index} Log")
+                    }
+                    else -> {
+                        updateStatus("#${acc.index} LogAll")
+                        if (loginBtn != null) clickWebButtonSafe(loginBtn, screenH)
+                        tapPoint(screenW * 0.50f, screenH * 0.57f, "#${acc.index} Log")
+                    }
                 }
+                setCooldown(2000L)
+                return
             } else {
                 updateStatus("#${acc.index} Logging...")
             }
@@ -610,64 +665,73 @@ class AutoLoginAccessibilityService : AccessibilityService() {
 
         // ---------------------------------------------------------
         // 5. Instagram Landing ("Open Instagram" / "Log in or Sign up")
-        //    BUTTON 1 FIX: Always use real gesture tapPoint FIRST on the blue "Log in" link!
-        //    Note: "Log in" (blue) is on the LEFT (~40% screenW), "or" (white) is dead center (50%).
+        //    BUTTON 1 — Exact measured X=43% (blue "Log in"), Y=64% (below "Open Instagram")
         // ---------------------------------------------------------
         if (isIgLanding) {
-            updateStatus("#${acc.index} IG Login")
             val attempt = igLandingAttempts
             igLandingAttempts++
+            markProgress()
 
             val exactLogin = nodes.filter {
                 it.bounds.top >= (screenH * 0.35f).toInt() &&
                     (it.exactTextLower == "log in" || it.exactDescLower == "log in") &&
-                    it.bounds.width() in dp(18)..(screenW * 0.60f).toInt() &&
-                    it.bounds.height() > dp(10)
+                    it.bounds.width() in dp(16)..(screenW * 0.55f).toInt() &&
+                    it.bounds.height() in dp(10)..(screenH * 0.12f).toInt()
             }.minByOrNull { it.area }
 
-            val comboNode = findSmallestButtonByText(nodes, "log in or sign up", minTop = (screenH * 0.35f).toInt())
-                ?: findSmallestContaining(nodes, "log in or sign up", minTop = (screenH * 0.35f).toInt(), maxHeight = dp(110))
-
-            val openIgNode = findSmallestButtonByText(nodes, "open instagram", minTop = (screenH * 0.30f).toInt())
+            val comboNode = findSmallestContaining(nodes, "log in or sign up", minTop = (screenH * 0.35f).toInt(), maxHeight = dp(110))
+            val openIgNode = findBestWebButton(nodes, "open instagram", minTop = (screenH * 0.30f).toInt(), screenH = screenH)
                 ?: findSmallestContaining(nodes, "open instagram", minTop = (screenH * 0.30f).toInt(), maxHeight = dp(110))
 
-            when {
-                exactLogin != null && attempt % 3 != 2 -> {
-                    // Real finger tap directly on the blue "Log in" link node
-                    tapPoint(exactLogin.bounds.centerX().toFloat(), exactLogin.bounds.centerY().toFloat())
-                }
-                exactLogin != null -> {
-                    clickNodeOrTap(exactLogin, preferGesture = false)
-                }
-                comboNode != null && attempt % 3 == 0 -> {
-                    // Real finger tap directly on the blue "Log in" word (left side of "Log in or Sign up")
-                    val tapX = if (comboNode.bounds.width() > (screenW * 0.60f).toInt()) {
-                        screenW * 0.405f
+            when (attempt % 4) {
+                0 -> {
+                    if (exactLogin != null) {
+                        updateStatus("#${acc.index} IG Tap")
+                        tapPoint(exactLogin.bounds.centerX().toFloat(), exactLogin.bounds.centerY().toFloat(), "#${acc.index} IG")
+                    } else if (comboNode != null) {
+                        val tapX = if (comboNode.bounds.width() > (screenW * 0.55f).toInt()) {
+                            screenW * 0.43f
+                        } else {
+                            comboNode.bounds.left + comboNode.bounds.width() * 0.20f
+                        }
+                        updateStatus("#${acc.index} IG Tap")
+                        tapPoint(tapX, comboNode.bounds.centerY().toFloat(), "#${acc.index} IG")
+                    } else if (openIgNode != null) {
+                        updateStatus("#${acc.index} IG Tap")
+                        tapPoint(screenW * 0.43f, (openIgNode.bounds.bottom + dp(38)).toFloat(), "#${acc.index} IG")
                     } else {
-                        comboNode.bounds.left + comboNode.bounds.width() * 0.19f
+                        updateStatus("#${acc.index} IG Tap")
+                        tapPoint(screenW * 0.43f, screenH * 0.64f, "#${acc.index} IG")
                     }
-                    tapPoint(tapX, comboNode.bounds.centerY().toFloat())
                 }
-                comboNode != null && attempt % 3 == 1 -> {
-                    // Slightly adjusted X in case font size shifts "Log in" slightly right
-                    val tapX = if (comboNode.bounds.width() > (screenW * 0.60f).toInt()) {
-                        screenW * 0.435f
-                    } else {
-                        comboNode.bounds.left + comboNode.bounds.width() * 0.25f
+                1 -> {
+                    updateStatus("#${acc.index} IG Clk")
+                    val clicked = when {
+                        exactLogin != null -> clickWebButtonSafe(exactLogin, screenH)
+                        comboNode != null -> clickWebButtonSafe(comboNode, screenH)
+                        else -> false
                     }
-                    tapPoint(tapX, comboNode.bounds.centerY().toFloat())
+                    if (!clicked) {
+                        val tapY = openIgNode?.let { (it.bounds.bottom + dp(38)).toFloat() } ?: (screenH * 0.64f)
+                        tapPoint(screenW * 0.43f, tapY, "#${acc.index} IG")
+                    }
                 }
-                openIgNode != null -> {
-                    // Tap directly on "Log in" below the blue "Open Instagram" button
-                    tapPoint(screenW * 0.405f, (openIgNode.bounds.bottom + dp(40)).toFloat())
+                2 -> {
+                    updateStatus("#${acc.index} IG Pos")
+                    val tapY = when {
+                        exactLogin != null -> exactLogin.bounds.centerY().toFloat()
+                        openIgNode != null -> (openIgNode.bounds.bottom + dp(38)).toFloat()
+                        else -> screenH * 0.64f
+                    }
+                    tapPoint(screenW * 0.415f, tapY, "#${acc.index} IG")
                 }
                 else -> {
-                    tapPoint(screenW * 0.405f, screenH * 0.61f)
+                    updateStatus("#${acc.index} IG Pos2")
+                    tapPoint(screenW * 0.44f, screenH * 0.638f, "#${acc.index} IG")
                 }
             }
 
-            markProgress()
-            setCooldown(1400L)
+            setCooldown(1350L)
             return
         }
 
@@ -690,7 +754,7 @@ class AutoLoginAccessibilityService : AccessibilityService() {
             val cont = findSmallestButtonByText(nodes, "continue", minTop = (screenH * 0.30f).toInt())
             if (cont != null) {
                 updateStatus("#${acc.index} Confirm")
-                clickNodeOrTap(cont, preferGesture = false)
+                clickNativeOrTap(cont, "#${acc.index} Cfm")
                 markProgress()
                 setCooldown(1300L)
             }
@@ -702,7 +766,7 @@ class AutoLoginAccessibilityService : AccessibilityService() {
                 ?: findSmallestButtonByText(nodes, "continue", minTop = (screenH * 0.40f).toInt())
             if (cont != null) {
                 updateStatus("#${acc.index} Engine")
-                clickNodeOrTap(cont, preferGesture = false)
+                clickNativeOrTap(cont, "#${acc.index} Eng")
                 markProgress()
                 setCooldown(1500L)
             }
@@ -720,11 +784,11 @@ class AutoLoginAccessibilityService : AccessibilityService() {
             }.minByOrNull { it.area }
 
             if (addBtn != null) {
-                clickNodeOrTap(addBtn, preferGesture = false)
+                clickNativeOrTap(addBtn, "#${acc.index} ADD")
             } else {
                 val mgr = findSmallestContaining(nodes, "account manager", maxHeight = dp(100))
                 val tapY = if (mgr != null) (mgr.bounds.bottom + dp(52)).toFloat() else screenH * 0.27f
-                tapPoint(screenW * 0.78f, tapY)
+                tapPoint(screenW * 0.78f, tapY, "#${acc.index} ADD")
             }
             markProgress()
             setCooldown(1300L)
@@ -743,13 +807,13 @@ class AutoLoginAccessibilityService : AccessibilityService() {
             }.minByOrNull { it.area }
 
             if (plusPill != null) {
-                clickNodeOrTap(plusPill, preferGesture = false)
+                clickNativeOrTap(plusPill, "#${acc.index} Sw")
             } else if (followersNode != null) {
                 val tapX = followersNode.bounds.centerX().toFloat()
                 val tapY = (followersNode.bounds.top - dp(56)).toFloat().coerceAtLeast(dp(105).toFloat())
-                tapPoint(tapX, tapY)
+                tapPoint(tapX, tapY, "#${acc.index} Sw")
             } else {
-                tapPoint(screenW * 0.50f, screenH * 0.245f)
+                tapPoint(screenW * 0.50f, screenH * 0.245f, "#${acc.index} Sw")
             }
             markProgress()
             setCooldown(1400L)
@@ -849,6 +913,25 @@ class AutoLoginAccessibilityService : AccessibilityService() {
         }
     }
 
+    // Prefer an actual Button / clickable button-sized node over an inert inner text span
+    private fun findBestWebButton(
+        nodes: List<NodeSnap>,
+        exactLower: String,
+        minTop: Int = 0,
+        screenH: Int
+    ): NodeSnap? {
+        val matches = nodes.filter {
+            it.bounds.top >= minTop &&
+                it.bounds.height() in dp(10)..(screenH * 0.16f).toInt() &&
+                (it.exactTextLower == exactLower || it.exactDescLower == exactLower) &&
+                it.bounds.width() > dp(16)
+        }
+        if (matches.isEmpty()) return null
+        return matches.firstOrNull { it.className.contains("Button", ignoreCase = true) && it.isClickable }
+            ?: matches.firstOrNull { it.isClickable }
+            ?: matches.minByOrNull { it.area }
+    }
+
     private fun findSmallestButtonByText(
         nodes: List<NodeSnap>,
         exactLower: String,
@@ -893,67 +976,112 @@ class AutoLoginAccessibilityService : AccessibilityService() {
         return true
     }
 
-    private fun fillEditFieldRobust(snap: NodeSnap, value: String, onDone: (Boolean) -> Unit) {
+    // Clean WebView input filler: uses ACTION_FOCUS + ACTION_SET_TEXT first (NO gesture collision),
+    // only falls back to gesture tap + ACTION_PASTE if SET_TEXT didn't populate the field.
+    private fun fillEditFieldClean(snap: NodeSnap, value: String, onDone: (Boolean) -> Unit) {
         try {
             val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             cm.setPrimaryClip(ClipData.newPlainText("ig_auto", value))
         } catch (_: Exception) {}
 
-        snap.node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
-        tapPoint(snap.bounds.centerX().toFloat(), snap.bounds.centerY().toFloat())
-
-        handler.postDelayed({
-            try {
-                val target = findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: run {
-                    snap.node.refresh()
-                    snap.node
+        try {
+            snap.node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+            val existingLen = snap.node.text?.length ?: 0
+            if (existingLen > 0) {
+                val selArgs = Bundle().apply {
+                    putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, 0)
+                    putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, existingLen)
                 }
-
-                val existingLen = target.text?.length ?: 0
-                if (existingLen > 0) {
-                    val selArgs = Bundle().apply {
-                        putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, 0)
-                        putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, existingLen)
-                    }
-                    target.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, selArgs)
-                }
-
-                val setArgs = Bundle().apply {
-                    putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value)
-                }
-                val setOk = target.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, setArgs)
-
-                handler.postDelayed({
-                    try {
-                        target.refresh()
-                        val cur = target.text?.toString()?.trim() ?: ""
-                        val looksEmpty = cur.isEmpty() ||
-                            cur.equals(snap.hint, ignoreCase = true) ||
-                            cur.equals("password", ignoreCase = true) ||
-                            cur.equals("code", ignoreCase = true) ||
-                            cur.lowercase(Locale.US).contains("username, email")
-
-                        if (!setOk || looksEmpty) {
-                            val pasteOk = target.performAction(AccessibilityNodeInfo.ACTION_PASTE)
-                            onDone(setOk || pasteOk)
-                        } else {
-                            onDone(true)
-                        }
-                    } catch (_: Exception) {
-                        onDone(setOk)
-                    }
-                }, 220L)
-            } catch (_: Exception) {
-                onDone(false)
+                snap.node.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, selArgs)
             }
-        }, 300L)
+            val setArgs = Bundle().apply {
+                putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value)
+            }
+            val setOk = snap.node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, setArgs)
+
+            handler.postDelayed({
+                try {
+                    snap.node.refresh()
+                    val cur = snap.node.text?.toString()?.trim() ?: ""
+                    val looksEmpty = cur.isEmpty() ||
+                        cur.equals(snap.hint, ignoreCase = true) ||
+                        cur.equals("password", ignoreCase = true) ||
+                        cur.equals("code", ignoreCase = true) ||
+                        cur.lowercase(Locale.US).contains("username, email")
+
+                    if (setOk && !looksEmpty) {
+                        onDone(true)
+                    } else {
+                        // Fallback: real tap + paste
+                        tapPoint(snap.bounds.centerX().toFloat(), snap.bounds.centerY().toFloat(), "Fill")
+                        handler.postDelayed({
+                            try {
+                                val target = findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: snap.node
+                                val pasteOk = target.performAction(AccessibilityNodeInfo.ACTION_PASTE)
+                                onDone(setOk || pasteOk)
+                            } catch (_: Exception) {
+                                onDone(setOk)
+                            }
+                        }, 260L)
+                    }
+                } catch (_: Exception) {
+                    onDone(setOk)
+                }
+            }, 240L)
+        } catch (_: Exception) {
+            onDone(false)
+        }
     }
 
-    private fun clickNodeOrTap(snap: NodeSnap, preferGesture: Boolean) {
-        if (preferGesture) {
-            tapPoint(snap.bounds.centerX().toFloat(), snap.bounds.centerY().toFloat())
-            return
+    // Submits HTML <form> directly from Password or 2FA Code input on Android 11+ (API 30+)
+    private fun submitFieldWithImeEnter(field: NodeSnap): Boolean {
+        return try {
+            field.node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+            val target = findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: field.node
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                target.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
+            } else {
+                false
+            }
+        } catch (_: Exception) {
+            false
         }
+    }
+
+    // Safe WebView button click: clicks button-sized clickable ancestor (NEVER clicks outer WebView!)
+    private fun clickWebButtonSafe(snap: NodeSnap, screenH: Int): Boolean {
+        val candidates = ArrayList<AccessibilityNodeInfo>()
+        var cur: AccessibilityNodeInfo? = snap.node
+        var hops = 0
+        while (cur != null && hops < 6) {
+            val cls = cur.className?.toString() ?: ""
+            if (cls.contains("WebView", ignoreCase = true)) break
+            val b = Rect()
+            cur.getBoundsInScreen(b)
+            if (b.height() > (screenH * 0.18f).toInt()) break
+            if (cur.isClickable || cur.actionList.any { it.id == AccessibilityNodeInfo.ACTION_CLICK }) {
+                candidates.add(cur)
+            }
+            cur = cur.parent
+            hops++
+        }
+        // Prefer the outermost button-sized clickable container (<button> / <div role="button"> / <a>)
+        for (c in candidates.asReversed()) {
+            if (c.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                return true
+            }
+        }
+        return snap.node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+    }
+
+    private fun tapAndClickWebButton(snap: NodeSnap, screenW: Int, tag: String) {
+        tapPoint(snap.bounds.centerX().toFloat(), snap.bounds.centerY().toFloat(), tag)
+        handler.postDelayed({
+            try { clickWebButtonSafe(snap, resources.displayMetrics.heightPixels) } catch (_: Exception) {}
+        }, 220L)
+    }
+
+    private fun clickNativeOrTap(snap: NodeSnap, tag: String) {
         var cur: AccessibilityNodeInfo? = snap.node
         var hops = 0
         while (cur != null && hops < 5) {
@@ -963,15 +1091,42 @@ class AutoLoginAccessibilityService : AccessibilityService() {
             cur = cur.parent
             hops++
         }
-        tapPoint(snap.bounds.centerX().toFloat(), snap.bounds.centerY().toFloat())
+        tapPoint(snap.bounds.centerX().toFloat(), snap.bounds.centerY().toFloat(), tag)
     }
 
-    private fun tapPoint(x: Float, y: Float) {
-        val safeX = x.coerceIn(4f, (resources.displayMetrics.widthPixels - 4).toFloat())
-        val safeY = y.coerceIn(4f, (resources.displayMetrics.heightPixels - 4).toFloat())
-        val path = Path().apply { moveTo(safeX, safeY) }
-        val stroke = GestureDescription.StrokeDescription(path, 0L, 85L)
+    // MIUI / HyperOS safe finger tap: non-zero path + GestureResultCallback telemetry
+    private fun tapPoint(x: Float, y: Float, tag: String) {
+        if (gestureBusy) return
+        val maxW = (resources.displayMetrics.widthPixels - 4).toFloat()
+        val maxH = (resources.displayMetrics.heightPixels - 4).toFloat()
+        val safeX = x.coerceIn(4f, maxW)
+        val safeY = y.coerceIn(4f, maxH)
+        val endX = (safeX + 2f).coerceAtMost(maxW)
+        val endY = (safeY + 1f).coerceAtMost(maxH)
+
+        val path = Path().apply {
+            moveTo(safeX, safeY)
+            lineTo(endX, endY)
+        }
+        val stroke = GestureDescription.StrokeDescription(path, 15L, 95L)
         val gesture = GestureDescription.Builder().addStroke(stroke).build()
-        dispatchGesture(gesture, null, null)
+
+        gestureBusy = true
+        val dispatched = dispatchGesture(gesture, object : GestureResultCallback() {
+            override fun onCompleted(gestureDescription: GestureDescription?) {
+                gestureBusy = false
+                if (isAutoRunning) updateStatus("$tag OK")
+            }
+
+            override fun onCancelled(gestureDescription: GestureDescription?) {
+                gestureBusy = false
+                if (isAutoRunning) updateStatus("$tag Cnc")
+            }
+        }, handler)
+
+        if (!dispatched) {
+            gestureBusy = false
+            updateStatus("$tag FAIL")
+        }
     }
 }
