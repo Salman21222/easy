@@ -116,6 +116,23 @@ class MainActivity : AppCompatActivity() {
         super.onDestroy()
     }
 
+    fun runLicenseActivation(key: String) {
+        LicenseManager.activateKeyAsync(this, key) { result ->
+            if (!result.allowed) {
+                if (FloatingPopupService.isRunning) {
+                    stopService(Intent(this, FloatingPopupService::class.java))
+                }
+                AutoLoginAccessibilityService.stopAutoExternal(this, null)
+            }
+            if (::webView.isInitialized) {
+                val jsonPayload = result.toJsonString()
+                webView.post {
+                    webView.evaluateJavascript("window.onLicenseResult && window.onLicenseResult($jsonPayload);", null)
+                }
+            }
+        }
+    }
+
     fun runLicenseVerification() {
         LicenseManager.verifyAsync(this) { result ->
             if (!result.allowed) {
@@ -182,6 +199,14 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun verifyAccess() {
             activity.runOnUiThread { activity.runLicenseVerification() }
+        }
+
+        @JavascriptInterface
+        fun getSavedLicenseKey(): String = LicenseManager.getSavedKey(activity.applicationContext)
+
+        @JavascriptInterface
+        fun activateLicenseKey(key: String) {
+            activity.runOnUiThread { activity.runLicenseActivation(key) }
         }
 
         @JavascriptInterface
