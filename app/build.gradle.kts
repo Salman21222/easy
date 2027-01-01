@@ -11,12 +11,25 @@ android {
         applicationId = "com.salmanstudio.igquickcopy"
         minSdk = 24
         targetSdk = 34
-        versionCode = 9
-        versionName = "1.8"
+        versionCode = 10
+        versionName = "1.9"
+    }
+
+    signingConfigs {
+        create("fixed") {
+            storeFile = file("igquickcopy-fixed.jks")
+            storePassword = "salman_igqc_fixed_key"
+            keyAlias = "igquickcopy"
+            keyPassword = "salman_igqc_fixed_key"
+        }
     }
 
     buildTypes {
+        getByName("debug") {
+            signingConfig = signingConfigs.getByName("fixed")
+        }
         release {
+            signingConfig = signingConfigs.getByName("fixed")
             isMinifyEnabled = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
