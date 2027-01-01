@@ -2,7 +2,7 @@
   "enabled": true,
   "message": "Access locked. Copy your Device ID and send it to Salman for approval.",
   "allowed": {
-    "C052-E5D3-342B": {
+    "B0DD-C45F-6ABD": {
       "name": "My Phone",
       "expiry": "forever"
     },
@@ -10,11 +10,11 @@
       "name": "Friend 1",
       "expiry": "2027-02-15"
     },
-    "1CFE-869F-F404": {
+    "FC86-6506-09E9": {
       "name": "New Phone",
       "expiry": "2027-02-15"
     },
-    "C455-BE8A-CA90": {
+    "FA04-0C95-6CE4": {
       "name": "Phone 4",
       "expiry": "forever"
     }
