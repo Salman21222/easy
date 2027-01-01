@@ -18,6 +18,7 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import android.widget.Toast
 import java.util.Locale
+import kotlin.math.abs
 
 class AutoLoginAccessibilityService : AccessibilityService() {
 
@@ -76,12 +77,20 @@ class AutoLoginAccessibilityService : AccessibilityService() {
                 svc.stopAuto("Auto stopped")
                 return false
             }
-            if (!LicenseManager.isCurrentlyApproved) {
-                Toast.makeText(context, "Access locked. Verify Device ID first.", Toast.LENGTH_SHORT).show()
-                return false
-            }
             if (PrefsStore.getNextPendingAccount(context) == null) {
                 Toast.makeText(context, "No pending accounts in list!", Toast.LENGTH_SHORT).show()
+                return false
+            }
+            // If license hasn't been checked yet in this process, verify async and then start
+            if (!LicenseManager.isCurrentlyApproved) {
+                Toast.makeText(context, "Verifying license...", Toast.LENGTH_SHORT).show()
+                LicenseManager.verifyAsync(context) { res ->
+                    if (res.allowed) {
+                        instance?.startAuto()
+                    } else {
+                        Toast.makeText(context, "Access locked. Verify Device ID first.", Toast.LENGTH_SHORT).show()
+                    }
+                }
                 return false
             }
             svc.startAuto()
@@ -104,27 +113,29 @@ class AutoLoginAccessibilityService : AccessibilityService() {
     private val sessionSkippedIds = LinkedHashSet<String>()
 
     private var activeAccount: AccountItem? = null
-    private var userFilled = false
-    private var passFilled = false
+    private var userFillAttempts = 0
+    private var passFillAttempts = 0
     private var loginClicked = false
     private var loginClickedAt = 0L
     private var loginSubmitAttempts = 0
 
-    private var totpFilled = false
+    private var totpFillAttempts = 0
+    private var lastTotpCode = ""
     private var totpClicked = false
     private var totpClickedAt = 0L
     private var totpSubmitAttempts = 0
 
+    private var setupDismissAttempts = 0
     private var waitingForLoginFinish = false
     private var cooldownUntil = 0L
     private var lastProgressAt = 0L
-    private var lastStateTag = ""
 
     private data class NodeSnap(
         val node: AccessibilityNodeInfo,
         val text: String,
         val desc: String,
         val hint: String,
+        val viewId: String,
         val className: String,
         val isEditable: Boolean,
         val isPassword: Boolean,
@@ -137,6 +148,9 @@ class AutoLoginAccessibilityService : AccessibilityService() {
 
         val exactTextLower: String
             get() = text.trim().lowercase(Locale.US)
+
+        val exactDescLower: String
+            get() = desc.trim().lowercase(Locale.US)
     }
 
     private val tickRunnable = object : Runnable {
@@ -144,11 +158,9 @@ class AutoLoginAccessibilityService : AccessibilityService() {
             if (!isAutoRunning) return
             try {
                 runTick()
-            } catch (_: Exception) {
-                // Keep loop resilient across transient window changes
-            }
+            } catch (_: Exception) {}
             if (isAutoRunning) {
-                handler.postDelayed(this, 650L)
+                handler.postDelayed(this, 750L)
             }
         }
     }
@@ -161,7 +173,7 @@ class AutoLoginAccessibilityService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        // Driven cleanly by periodic tickRunnable while isAutoRunning is true
+        // Driven by tickRunnable
     }
 
     override fun onInterrupt() {
@@ -193,7 +205,7 @@ class AutoLoginAccessibilityService : AccessibilityService() {
             updateStatus("$modeTag #${activeAccount!!.index}")
             Toast.makeText(this, "$modeTag Auto Started (#${activeAccount!!.index})", Toast.LENGTH_SHORT).show()
             handler.removeCallbacks(tickRunnable)
-            handler.postDelayed(tickRunnable, 400L)
+            handler.postDelayed(tickRunnable, 350L)
         }
     }
 
@@ -212,15 +224,17 @@ class AutoLoginAccessibilityService : AccessibilityService() {
     }
 
     private fun resetAccountProgress() {
-        userFilled = false
-        passFilled = false
+        userFillAttempts = 0
+        passFillAttempts = 0
         loginClicked = false
         loginClickedAt = 0L
         loginSubmitAttempts = 0
-        totpFilled = false
+        totpFillAttempts = 0
+        lastTotpCode = ""
         totpClicked = false
         totpClickedAt = 0L
         totpSubmitAttempts = 0
+        setupDismissAttempts = 0
         waitingForLoginFinish = false
     }
 
@@ -235,34 +249,45 @@ class AutoLoginAccessibilityService : AccessibilityService() {
         cooldownUntil = System.currentTimeMillis() + ms
     }
 
-    private fun markProgress(tag: String) {
+    private fun markProgress() {
         lastProgressAt = System.currentTimeMillis()
-        lastStateTag = tag
     }
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
     // ---------------------------------------------------------
-    // Main Automation State Machine Tick
+    // Main Screen-Driven State Machine
     // ---------------------------------------------------------
     private fun runTick() {
         val now = System.currentTimeMillis()
         if (now < cooldownUntil) return
 
-        if (!LicenseManager.isCurrentlyApproved) {
-            stopAuto("Access locked")
+        val screenW = resources.displayMetrics.widthPixels
+        val screenH = resources.displayMetrics.heightPixels
+        val mode = PrefsStore.getAutoMode(this)
+
+        val nodes = collectForeignNodes(screenW, screenH)
+        if (nodes.isEmpty()) {
+            updateStatus("No Screen")
             return
         }
 
-        val mode = PrefsStore.getAutoMode(this)
-        val nodes = collectForeignNodes()
-        if (nodes.isEmpty()) return
-
-        // Build fast text lookups
         val allTextsLower = nodes.map { it.labelLower }.filter { it.isNotEmpty() }
         fun hasAny(vararg needles: String): Boolean {
             return allTextsLower.any { txt -> needles.any { n -> txt.contains(n) } }
         }
+
+        // Editable fields on screen excluding browser URL bar and Coinsta's own Account Setup fields
+        val formInputs = nodes.filter { n ->
+            n.isEditable &&
+                n.bounds.width() > dp(60) &&
+                n.bounds.height() > dp(16) &&
+                n.bounds.top > (screenH * 0.12f).toInt() &&
+                !n.labelLower.contains("instagram.com") &&
+                !n.labelLower.contains("secret key") &&
+                !n.labelLower.contains("base32") &&
+                !n.labelLower.contains("suggested")
+        }.sortedBy { it.bounds.top }
 
         val isWarmingOrConnecting = hasAny(
             "warming up",
@@ -270,29 +295,45 @@ class AutoLoginAccessibilityService : AccessibilityService() {
             "connecting to instagram",
             "please wait"
         )
-        val isCoinstaHome = (hasAny("daily statistics", "ai miner") ||
-            (hasAny("posts") && hasAny("followers") && hasAny("following"))) &&
-            !hasAny("account manager") && !isWarmingOrConnecting
+        val isPostLoginRedirect = hasAny("deola=1")
         val isAccountManager = hasAny("account manager")
-        val isNewAccountDialog = hasAny("new account") && hasAny("logged out from the current account")
-        val isSelectLoginMethod = hasAny("select login method")
-        val isAccountSetupOverlay = hasAny("account setup") && hasAny("calculate code")
-        val isIgLanding = (hasAny("open instagram") || hasAny("log in or sign up")) &&
-            !hasAny("username, email or mobile number")
+        val isNewAccountDialog = hasAny("new account") &&
+            (hasAny("logged out from the current account") || hasAny("cancel"))
+        val isSelectLoginMethod = hasAny("select login method") ||
+            (hasAny("standard engine") && hasAny("advanced engine"))
+        val isAccountSetupOverlay = hasAny("account setup") &&
+            (hasAny("calculate code") || hasAny("authenticator code") || hasAny("secret key"))
+
+        val isCoinstaHome = (hasAny("daily statistics", "ai miner", "profile information") ||
+            (hasAny("posts") && hasAny("followers") && hasAny("following"))) &&
+            !isAccountManager && !isWarmingOrConnecting && !isNewAccountDialog
 
         val is2faScreen = hasAny(
             "go to your authentication",
             "enter the 6-digit code",
             "two-factor authentication",
-            "trust this device"
+            "trust this device",
+            "try another way"
         )
-        val isLoginForm = hasAny("username, email or mobile number") ||
-            (hasAny("forgot password") && nodes.count { it.isEditable } >= 2)
+
+        val isLoginForm = !is2faScreen && !isAccountSetupOverlay && (
+            hasAny(
+                "username, email or mobile number",
+                "phone number, username, or email",
+                "mobile number, username or email"
+            ) ||
+            (hasAny("forgot password", "create new account") && formInputs.size >= 2) ||
+            (hasAny("www.instagram.com") && formInputs.size >= 2 && hasAny("log in"))
+        )
+
+        val isIgLanding = !isLoginForm && !is2faScreen && !isAccountSetupOverlay && (
+            hasAny("open instagram", "share everyday moments", "log in or sign up")
+        )
 
         // ---------------------------------------------------------
-        // 0. Check if we finished a login and returned to Coinsta
+        // 0. Mark Done when login finishes and Coinsta returns / redirects
         // ---------------------------------------------------------
-        if (waitingForLoginFinish && (isCoinstaHome || isAccountManager || isWarmingOrConnecting)) {
+        if (waitingForLoginFinish && (isPostLoginRedirect || isWarmingOrConnecting || isCoinstaHome || isAccountManager)) {
             val finished = activeAccount
             if (finished != null) {
                 PrefsStore.markAccountDone(this, finished.id)
@@ -300,24 +341,17 @@ class AutoLoginAccessibilityService : AccessibilityService() {
             }
             resetAccountProgress()
             activeAccount = PrefsStore.getNextPendingAccount(this, sessionSkippedIds)
-            markProgress("login_done")
+            markProgress()
 
             if (activeAccount == null) {
                 stopAuto("All pending accounts completed!")
                 return
             }
-            if (mode == PrefsStore.MODE_SEMI) {
-                updateStatus("Semi #${activeAccount!!.index}")
-                setCooldown(1200L)
-                return
-            } else {
-                updateStatus("Next #${activeAccount!!.index}")
-                setCooldown(1500L)
-                return
-            }
+            updateStatus("Done -> #${activeAccount!!.index}")
+            setCooldown(1500L)
+            return
         }
 
-        // Ensure we have an active pending account
         val acc = activeAccount ?: PrefsStore.getNextPendingAccount(this, sessionSkippedIds)?.also {
             activeAccount = it
         }
@@ -327,7 +361,7 @@ class AutoLoginAccessibilityService : AccessibilityService() {
         }
 
         // ---------------------------------------------------------
-        // 1. Check for Instagram Login / Account Errors
+        // 1. Detect IG Wrong Password / Suspended / Checkpoint Errors
         // ---------------------------------------------------------
         if ((isLoginForm || is2faScreen) && (loginClicked || totpClicked)) {
             val errorDetected = hasAny(
@@ -339,20 +373,20 @@ class AutoLoginAccessibilityService : AccessibilityService() {
                 "check the security code",
                 "enter a valid",
                 "we noticed unusual",
-                "confirm it's you"
+                "confirm it's you",
+                "sorry, there was a problem"
             )
             if (errorDetected) {
                 sessionSkippedIds.add(acc.id)
-                Toast.makeText(this, "Error on #${acc.index} (${acc.user}) - Skipping", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, "Skip #${acc.index} (${acc.user}): IG Error", Toast.LENGTH_LONG).show()
                 resetAccountProgress()
                 activeAccount = PrefsStore.getNextPendingAccount(this, sessionSkippedIds)
-                markProgress("error_skip")
+                markProgress()
                 if (activeAccount == null) {
                     stopAuto("No more pending accounts")
                     return
                 }
                 if (mode == PrefsStore.MODE_FULL) {
-                    // Navigate back to Coinsta to start next account cleanly
                     performGlobalAction(GLOBAL_ACTION_BACK)
                     setCooldown(1800L)
                 } else {
@@ -364,26 +398,28 @@ class AutoLoginAccessibilityService : AccessibilityService() {
         }
 
         // ---------------------------------------------------------
-        // 2. Dismiss Coinsta's built-in "Account Setup" floating overlay
+        // 2. Dismiss Coinsta's "Account Setup" floating box
         // ---------------------------------------------------------
         if (isAccountSetupOverlay) {
             updateStatus("Hide Setup")
             val setupNode = nodes.firstOrNull { it.labelLower.contains("account setup") }
             val minBtn = nodes.firstOrNull { n ->
                 val t = n.text.trim()
-                val sameRow = setupNode == null || kotlin.math.abs(n.bounds.centerY() - setupNode.bounds.centerY()) < dp(48)
-                sameRow && (t == "-" || t == "–" || t == "—" || n.desc.lowercase(Locale.US).contains("min"))
+                val sameRow = setupNode == null || abs(n.bounds.centerY() - setupNode.bounds.centerY()) < dp(48)
+                sameRow && (t == "-" || t == "–" || t == "—" || n.exactDescLower.contains("min") || n.exactDescLower.contains("close"))
             }
-            if (minBtn != null) {
-                clickNodeOrBounds(minBtn)
-            } else if (setupNode != null) {
-                // Tap the top-right minimize circle of Coinsta's Account Setup card
-                val screenW = resources.displayMetrics.widthPixels
-                val tapX = (screenW * 0.76f).coerceAtMost((screenW - dp(36)).toFloat())
+            if (setupDismissAttempts % 2 == 0 && minBtn != null) {
+                clickNodeOrTap(minBtn)
+            } else if (setupDismissAttempts % 2 == 0 && setupNode != null) {
+                val tapX = (screenW * 0.76f).coerceAtMost((screenW - dp(32)).toFloat())
                 tapPoint(tapX, setupNode.bounds.centerY().toFloat())
+            } else {
+                // Fallback: tap dark backdrop outside the Account Setup dialog
+                tapPoint(screenW * 0.92f, screenH * 0.72f)
             }
-            markProgress("dismiss_setup")
-            setCooldown(750L)
+            setupDismissAttempts++
+            markProgress()
+            setCooldown(900L)
             return
         }
 
@@ -391,53 +427,56 @@ class AutoLoginAccessibilityService : AccessibilityService() {
         // 3. Instagram 2FA Screen ("Go to your authentication")
         // ---------------------------------------------------------
         if (is2faScreen) {
-            val codeField = findCodeField(nodes)
-            if (!totpFilled) {
-                if (codeField == null) return
+            val codeField = formInputs.firstOrNull { it.labelLower.contains("code") } ?: formInputs.firstOrNull()
+            if (codeField == null) {
+                updateStatus("#${acc.index} Find 2FA")
+                return
+            }
+
+            val currentCodeText = codeField.text.replace(Regex("[^0-9]"), "")
+            val hasSixDigits = currentCodeText.length == 6
+
+            if (!hasSixDigits && totpFillAttempts < 3) {
                 val secLeft = TotpGenerator.secondsRemaining()
                 if (secLeft <= 2) {
                     updateStatus("#${acc.index} Wait 2FA")
-                    markProgress("wait_fresh_totp")
+                    markProgress()
                     setCooldown(1200L)
                     return
                 }
                 val code = TotpGenerator.generate(acc.secret)
                 if (code.length != 6) {
                     sessionSkippedIds.add(acc.id)
-                    Toast.makeText(this, "Invalid 2FA key for #${acc.index}", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this, "Invalid 2FA key on #${acc.index}", Toast.LENGTH_LONG).show()
                     resetAccountProgress()
                     activeAccount = PrefsStore.getNextPendingAccount(this, sessionSkippedIds)
                     setCooldown(1200L)
                     return
                 }
-                updateStatus("#${acc.index} 2FA")
-                fillEditField(codeField, code)
-                totpFilled = true
-                markProgress("totp_filled")
-                setCooldown(750L)
+                lastTotpCode = code
+                totpFillAttempts++
+                updateStatus("#${acc.index} Fill 2FA")
+                fillEditFieldRobust(codeField, code)
+                markProgress()
+                setCooldown(1100L)
                 return
             }
 
-            // Verify code actually stuck before clicking Continue
-            if (codeField != null && !isFieldPopulated(codeField, expectedHintWords = listOf("code"))) {
-                totpFilled = false
-                setCooldown(500L)
-                return
-            }
-
-            if (!totpClicked || (now - totpClickedAt > 4500L && totpSubmitAttempts < 2)) {
-                val continueBtn = findButtonByExactText(nodes, "continue")
-                if (continueBtn != null && continueBtn.isEnabled) {
-                    updateStatus("#${acc.index} Submit")
-                    clickNodeOrBounds(continueBtn)
+            if (!totpClicked || (now - totpClickedAt > 5000L && totpSubmitAttempts < 2)) {
+                val continueBtn = findButtonByText(nodes, "continue", minTop = (screenH * 0.25f).toInt())
+                if (continueBtn != null) {
+                    updateStatus("#${acc.index} 2FA Go")
+                    clickNodeOrTap(continueBtn)
                     totpClicked = true
                     totpClickedAt = now
                     totpSubmitAttempts++
                     waitingForLoginFinish = true
-                    markProgress("totp_submit")
-                    setCooldown(1800L)
+                    markProgress()
+                    setCooldown(2000L)
                     return
                 }
+            } else {
+                updateStatus("#${acc.index} Loading")
             }
             return
         }
@@ -446,7 +485,6 @@ class AutoLoginAccessibilityService : AccessibilityService() {
         // 4. Instagram Login Form (Username + Password + Log in)
         // ---------------------------------------------------------
         if (isLoginForm) {
-            // In Semi-Auto, if user already finished previous account and manually opened a fresh blank login screen
             if (waitingForLoginFinish && mode == PrefsStore.MODE_SEMI) {
                 PrefsStore.markAccountDone(this, acc.id)
                 resetAccountProgress()
@@ -455,204 +493,227 @@ class AutoLoginAccessibilityService : AccessibilityService() {
                 return
             }
 
-            val editFields = nodes.filter { it.isEditable && it.bounds.width() > dp(80) && it.bounds.height() > dp(20) }
-                .sortedBy { it.bounds.top }
-
-            val userField = editFields.firstOrNull {
+            val userField = formInputs.firstOrNull {
                 it.labelLower.contains("username") || it.labelLower.contains("email") || it.labelLower.contains("mobile")
-            } ?: editFields.firstOrNull()
+            } ?: formInputs.firstOrNull()
 
-            val passField = editFields.firstOrNull {
+            val passField = formInputs.firstOrNull {
                 it !== userField && (it.isPassword || it.labelLower.contains("password"))
-            } ?: editFields.getOrNull(1)
+            } ?: formInputs.getOrNull(1)
 
-            if (userField == null || passField == null) return
+            if (userField == null || passField == null) {
+                updateStatus("#${acc.index} No Input")
+                return
+            }
 
-            if (!userFilled) {
+            val userHasValue = isUserPopulated(userField, acc.user)
+            if (!userHasValue && userFillAttempts < 3) {
+                userFillAttempts++
                 updateStatus("#${acc.index} User")
-                fillEditField(userField, acc.user)
-                userFilled = true
-                markProgress("user_filled")
-                setCooldown(750L)
+                fillEditFieldRobust(userField, acc.user)
+                markProgress()
+                setCooldown(1100L)
                 return
             }
 
-            if (!passFilled) {
+            val passHasValue = isPassPopulated(passField)
+            if (!passHasValue && passFillAttempts < 3) {
+                passFillAttempts++
                 updateStatus("#${acc.index} Pass")
-                fillEditField(passField, acc.pass)
-                passFilled = true
-                markProgress("pass_filled")
-                setCooldown(750L)
+                fillEditFieldRobust(passField, acc.pass)
+                markProgress()
+                setCooldown(1100L)
                 return
             }
 
-            if (!loginClicked || (now - loginClickedAt > 5000L && loginSubmitAttempts < 2)) {
-                val loginBtn = findButtonByExactText(nodes, "log in")
-                if (loginBtn != null && loginBtn.isEnabled) {
+            if (!loginClicked || (now - loginClickedAt > 5500L && loginSubmitAttempts < 2)) {
+                val loginBtn = findButtonByText(nodes, "log in", minTop = passField.bounds.bottom - dp(10))
+                    ?: findButtonByText(nodes, "log in", minTop = (screenH * 0.20f).toInt())
+                if (loginBtn != null) {
                     updateStatus("#${acc.index} Login")
-                    clickNodeOrBounds(loginBtn)
+                    clickNodeOrTap(loginBtn)
                     loginClicked = true
                     loginClickedAt = now
                     loginSubmitAttempts++
-                    markProgress("login_click")
-                    setCooldown(2000L)
+                    markProgress()
+                    setCooldown(2400L)
                     return
                 }
+            } else {
+                updateStatus("#${acc.index} Logging...")
             }
             return
         }
 
         // ---------------------------------------------------------
-        // 5. Instagram Landing Page ("Open Instagram" / "Log in or sign up")
+        // 5. Instagram Landing ("Open Instagram" / "Log in or sign up")
         // ---------------------------------------------------------
         if (isIgLanding) {
-            updateStatus("#${acc.index} Log in")
-            val exactLogin = findButtonByExactText(nodes, "log in")
+            updateStatus("#${acc.index} IG Login")
+            val exactLogin = nodes.firstOrNull {
+                (it.exactTextLower == "log in" || it.exactDescLower == "log in") &&
+                    it.bounds.top > (screenH * 0.25f).toInt()
+            }
             if (exactLogin != null) {
-                clickNodeOrBounds(exactLogin)
+                clickNodeOrTap(exactLogin)
             } else {
                 val combo = nodes.firstOrNull { it.labelLower.contains("log in or sign up") }
                 if (combo != null) {
-                    // "Log in" is on the left ~22% of "Log in or sign up"
-                    val tapX = combo.bounds.left + combo.bounds.width() * 0.22f
+                    val tapX = combo.bounds.left + combo.bounds.width() * 0.20f
                     val tapY = combo.bounds.centerY().toFloat()
                     tapPoint(tapX, tapY)
+                } else {
+                    val openIg = nodes.firstOrNull { it.labelLower.contains("open instagram") }
+                    if (openIg != null) {
+                        tapPoint(screenW * 0.39f, (openIg.bounds.bottom + dp(38)).toFloat())
+                    }
                 }
             }
-            markProgress("ig_landing")
-            setCooldown(1300L)
+            markProgress()
+            setCooldown(1500L)
             return
         }
 
         // ---------------------------------------------------------
-        // 6. FULL AUTO ONLY — Coinsta Navigation Steps
+        // 6. FULL AUTO ONLY — Coinsta Screens
         // ---------------------------------------------------------
         if (mode != PrefsStore.MODE_FULL) {
             updateStatus("Semi #${acc.index}")
             return
         }
 
-        if (isWarmingOrConnecting) {
+        if (isWarmingOrConnecting || isPostLoginRedirect) {
             updateStatus("#${acc.index} Wait...")
-            markProgress("loading")
+            markProgress()
             setCooldown(1000L)
             return
         }
 
-        // 6a. "New Account" confirmation dialog -> CONTINUE
         if (isNewAccountDialog) {
-            val cont = findButtonByExactText(nodes, "continue")
+            val cont = findButtonByText(nodes, "continue", minTop = (screenH * 0.30f).toInt())
             if (cont != null) {
                 updateStatus("#${acc.index} Confirm")
-                clickNodeOrBounds(cont)
-                markProgress("new_acc_confirm")
-                setCooldown(1200L)
+                clickNodeOrTap(cont)
+                markProgress()
+                setCooldown(1300L)
             }
             return
         }
 
-        // 6b. "Select Login Method" screen -> Continue
         if (isSelectLoginMethod) {
-            val cont = findButtonByExactText(nodes, "continue")
+            val cont = findButtonByText(nodes, "continue", minTop = (screenH * 0.65f).toInt())
+                ?: findButtonByText(nodes, "continue", minTop = (screenH * 0.40f).toInt())
             if (cont != null) {
                 updateStatus("#${acc.index} Engine")
-                clickNodeOrBounds(cont)
-                markProgress("select_method")
-                setCooldown(1400L)
+                clickNodeOrTap(cont)
+                markProgress()
+                setCooldown(1500L)
             }
             return
         }
 
-        // 6c. "Account Manager" screen -> + ADD
         if (isAccountManager) {
-            val addBtn = findButtonByExactText(nodes, "add")
-                ?: nodes.firstOrNull { it.labelLower.contains("add") && it.bounds.top < resources.displayMetrics.heightPixels * 0.45f }
-            if (addBtn != null) {
-                updateStatus("#${acc.index} +ADD")
-                clickNodeOrBounds(addBtn)
-                markProgress("click_add")
-                setCooldown(1100L)
+            updateStatus("#${acc.index} +ADD")
+            val addBtn = nodes.firstOrNull { n ->
+                val t = n.exactTextLower
+                val d = n.exactDescLower
+                n.bounds.top < (screenH * 0.42f).toInt() &&
+                    (t == "add" || t == "+ add" || d == "add" || d == "+ add" ||
+                        (t.contains("add") && !t.contains("manager")))
             }
+            if (addBtn != null) {
+                clickNodeOrTap(addBtn)
+            } else {
+                // Coinsta Account Manager "+ ADD" right tile fallback
+                val mgr = nodes.firstOrNull { it.labelLower.contains("account manager") }
+                val tapY = if (mgr != null) (mgr.bounds.bottom + dp(52)).toFloat() else screenH * 0.27f
+                tapPoint(screenW * 0.78f, tapY)
+            }
+            markProgress()
+            setCooldown(1300L)
             return
         }
 
-        // 6d. Coinsta Home Screen -> tap "+ username" pill above POSTS / FOLLOWERS
         if (isCoinstaHome) {
             updateStatus("#${acc.index} Switch")
-            val screenH = resources.displayMetrics.heightPixels
-            val screenW = resources.displayMetrics.widthPixels
-
             val followersNode = nodes.firstOrNull { it.exactTextLower == "followers" }
             val plusPill = nodes.firstOrNull { n ->
                 val t = n.text.trim()
                 t.startsWith("+") &&
+                    t.length > 2 &&
                     !t.equals("+1", ignoreCase = true) &&
-                    n.bounds.top in dp(60)..(screenH * 0.36f).toInt()
+                    n.bounds.top in dp(50)..(screenH * 0.38f).toInt()
             }
-
             if (plusPill != null) {
-                clickNodeOrBounds(plusPill)
+                clickNodeOrTap(plusPill)
             } else if (followersNode != null) {
                 val tapX = followersNode.bounds.centerX().toFloat()
-                val tapY = (followersNode.bounds.top - dp(58)).toFloat().coerceAtLeast(dp(110).toFloat())
+                val tapY = (followersNode.bounds.top - dp(56)).toFloat().coerceAtLeast(dp(105).toFloat())
                 tapPoint(tapX, tapY)
             } else {
                 tapPoint(screenW * 0.50f, screenH * 0.245f)
             }
-            markProgress("coinsta_home_pill")
-            setCooldown(1200L)
+            markProgress()
+            setCooldown(1400L)
             return
         }
 
-        // Safety timeout: pause if stuck on an unknown screen for > 35 seconds
-        if (now - lastProgressAt > 35_000L && lastStateTag.isNotEmpty()) {
+        updateStatus("Wait Screen")
+
+        if (now - lastProgressAt > 45_000L) {
             stopAuto("Auto paused (timeout)")
         }
     }
 
     // ---------------------------------------------------------
-    // Node Traversal & Interaction Helpers
+    // Deep, Resilient Node Collector (WebView & Dialog Safe)
     // ---------------------------------------------------------
-    private fun collectForeignNodes(): List<NodeSnap> {
-        val result = ArrayList<NodeSnap>(96)
-        val seenRoots = HashSet<AccessibilityNodeInfo>()
+    private fun collectForeignNodes(screenW: Int, screenH: Int): List<NodeSnap> {
+        val result = ArrayList<NodeSnap>(160)
+        val visitedRoots = ArrayList<AccessibilityNodeInfo>()
         val myPkg = packageName
 
+        fun addRootIfForeign(root: AccessibilityNodeInfo?) {
+            if (root == null) return
+            val pkg = root.packageName?.toString() ?: ""
+            if (pkg == myPkg || pkg == "com.android.systemui") return
+            if (visitedRoots.any { it == root }) return
+            visitedRoots.add(root)
+            traverse(root, result, 0, screenW, screenH)
+        }
+
+        // 1. Always inspect rootInActiveWindow first
+        try {
+            addRootIfForeign(rootInActiveWindow)
+        } catch (_: Exception) {}
+
+        // 2. Also inspect interactive windows (highest layer first for dialogs/overlays)
         try {
             val winList = windows
-            if (winList != null && winList.isNotEmpty()) {
-                // Sort highest layer first so dialogs/popups appear first
+            if (winList != null) {
                 val sorted = winList.sortedByDescending { it.layer }
                 for (w in sorted) {
                     if (w.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD) continue
-                    val root = w.root ?: continue
-                    val pkg = root.packageName?.toString() ?: ""
-                    if (pkg == myPkg || pkg == "com.android.systemui") continue
-                    if (seenRoots.add(root)) {
-                        traverse(root, result, 0)
-                    }
+                    addRootIfForeign(w.root)
                 }
             }
         } catch (_: Exception) {}
 
-        if (result.isEmpty()) {
-            val active = rootInActiveWindow
-            if (active != null) {
-                val pkg = active.packageName?.toString() ?: ""
-                if (pkg != myPkg && pkg != "com.android.systemui") {
-                    traverse(active, result, 0)
-                }
-            }
-        }
         return result
     }
 
-    private fun traverse(node: AccessibilityNodeInfo, out: MutableList<NodeSnap>, depth: Int) {
-        if (depth > 35 || out.size > 450) return
-        if (!node.isVisibleToUser) return
+    private fun traverse(
+        node: AccessibilityNodeInfo,
+        out: MutableList<NodeSnap>,
+        depth: Int,
+        screenW: Int,
+        screenH: Int
+    ) {
+        if (depth > 85 || out.size > 1500) return
 
         val bounds = Rect()
         node.getBoundsInScreen(bounds)
+
         val txt = node.text?.toString() ?: ""
         val desc = node.contentDescription?.toString() ?: ""
         val hint = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -660,16 +721,23 @@ class AutoLoginAccessibilityService : AccessibilityService() {
         } else {
             ""
         }
+        val viewId = node.viewIdResourceName ?: ""
         val cls = node.className?.toString() ?: ""
-        val editable = node.isEditable || cls.endsWith("EditText")
+        val supportsSetText = node.actionList.any { it.id == AccessibilityNodeInfo.ACTION_SET_TEXT }
+        val editable = node.isEditable || cls.contains("EditText", ignoreCase = true) || supportsSetText
 
-        if (txt.isNotEmpty() || desc.isNotEmpty() || hint.isNotEmpty() || editable || node.isClickable) {
+        val onScreen = bounds.width() > 2 && bounds.height() > 2 &&
+            bounds.right > 0 && bounds.bottom > 0 &&
+            bounds.left < screenW && bounds.top < screenH
+
+        if (onScreen && (txt.isNotEmpty() || desc.isNotEmpty() || hint.isNotEmpty() || editable || node.isClickable)) {
             out.add(
                 NodeSnap(
                     node = node,
                     text = txt,
                     desc = desc,
                     hint = hint,
+                    viewId = viewId,
                     className = cls,
                     isEditable = editable,
                     isPassword = node.isPassword,
@@ -680,88 +748,99 @@ class AutoLoginAccessibilityService : AccessibilityService() {
             )
         }
 
+        // CRITICAL: Never skip children based on parent.isVisibleToUser (WebView parents often report false!)
         val count = node.childCount
         for (i in 0 until count) {
             val child = node.getChild(i) ?: continue
-            traverse(child, out, depth + 1)
+            traverse(child, out, depth + 1, screenW, screenH)
         }
     }
 
-    private fun findButtonByExactText(nodes: List<NodeSnap>, exactLower: String): NodeSnap? {
+    private fun findButtonByText(nodes: List<NodeSnap>, exactLower: String, minTop: Int = 0): NodeSnap? {
         return nodes.firstOrNull {
-            (it.exactTextLower == exactLower || it.desc.trim().lowercase(Locale.US) == exactLower) &&
-                it.bounds.width() > 0 && it.bounds.height() > 0
+            it.bounds.top >= minTop &&
+                (it.exactTextLower == exactLower || it.exactDescLower == exactLower) &&
+                it.bounds.width() > dp(20) && it.bounds.height() > dp(12)
         }
     }
 
-    private fun findCodeField(nodes: List<NodeSnap>): NodeSnap? {
-        val editables = nodes.filter { it.isEditable && it.bounds.width() > dp(60) }
-        return editables.firstOrNull { it.labelLower.contains("code") } ?: editables.firstOrNull()
-    }
-
-    private fun isFieldPopulated(snap: NodeSnap, expectedHintWords: List<String>): Boolean {
+    private fun isUserPopulated(snap: NodeSnap, expectedUser: String): Boolean {
         val t = snap.text.trim()
         if (t.isEmpty()) return false
         val low = t.lowercase(Locale.US)
+        if (low.contains("username") || low.contains("mobile number") || low.contains("email")) return false
         if (snap.hint.isNotEmpty() && low == snap.hint.trim().lowercase(Locale.US)) return false
-        for (hw in expectedHintWords) {
-            if (low == hw) return false
-        }
+        return t.equals(expectedUser, ignoreCase = true) || t.length >= 3
+    }
+
+    private fun isPassPopulated(snap: NodeSnap): Boolean {
+        val t = snap.text.trim()
+        if (t.isEmpty()) return false
+        val low = t.lowercase(Locale.US)
+        if (low == "password") return false
+        if (snap.hint.isNotEmpty() && low == snap.hint.trim().lowercase(Locale.US)) return false
         return true
     }
 
-    private fun fillEditField(snap: NodeSnap, value: String) {
-        // 1. Copy target value to clipboard for real WebView React paste event
+    private fun fillEditFieldRobust(snap: NodeSnap, value: String) {
+        // 1. Always stage value on clipboard first
         try {
             val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             cm.setPrimaryClip(ClipData.newPlainText("ig_auto", value))
         } catch (_: Exception) {}
 
-        // 2. Focus & click the EditText
+        // 2. Focus and tap the field (gesture tap ensures Chromium WebView activates the input)
         snap.node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
         if (!snap.node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
             tapPoint(snap.bounds.centerX().toFloat(), snap.bounds.centerY().toFloat())
+        } else {
+            // Also send real touch gesture for WebView React focus reliability
+            tapPoint(snap.bounds.centerX().toFloat(), snap.bounds.centerY().toFloat())
         }
 
-        // 3. Clear existing text if any, then ACTION_PASTE (with ACTION_SET_TEXT fallback)
+        // 3. After focus settles, get fresh input node -> ACTION_SET_TEXT, fallback ACTION_PASTE
         handler.postDelayed({
             try {
-                // Select all if non-empty
-                val existingLen = snap.node.text?.length ?: 0
+                val target = findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: run {
+                    snap.node.refresh()
+                    snap.node
+                }
+
+                // Clear any previous text
+                val existingLen = target.text?.length ?: 0
                 if (existingLen > 0) {
                     val selArgs = Bundle().apply {
                         putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, 0)
                         putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, existingLen)
                     }
-                    snap.node.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, selArgs)
+                    target.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, selArgs)
                 }
 
-                val pasted = snap.node.performAction(AccessibilityNodeInfo.ACTION_PASTE)
-                if (!pasted) {
-                    val setArgs = Bundle().apply {
-                        putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value)
-                    }
-                    snap.node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, setArgs)
-                } else {
-                    // Double-check after 220ms: if WebView ignored paste, apply ACTION_SET_TEXT
-                    handler.postDelayed({
-                        try {
-                            snap.node.refresh()
-                            val after = snap.node.text?.toString()?.trim() ?: ""
-                            if (after.isEmpty() || after.equals(snap.hint, ignoreCase = true)) {
-                                val setArgs = Bundle().apply {
-                                    putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value)
-                                }
-                                snap.node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, setArgs)
-                            }
-                        } catch (_: Exception) {}
-                    }, 220L)
+                val setArgs = Bundle().apply {
+                    putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value)
                 }
+                val setOk = target.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, setArgs)
+
+                // Verify after 220ms; if still empty or SET_TEXT failed, trigger ACTION_PASTE
+                handler.postDelayed({
+                    try {
+                        target.refresh()
+                        val cur = target.text?.toString()?.trim() ?: ""
+                        val looksEmpty = cur.isEmpty() ||
+                            cur.equals(snap.hint, ignoreCase = true) ||
+                            cur.equals("password", ignoreCase = true) ||
+                            cur.equals("code", ignoreCase = true) ||
+                            cur.lowercase(Locale.US).contains("username, email")
+                        if (!setOk || looksEmpty) {
+                            target.performAction(AccessibilityNodeInfo.ACTION_PASTE)
+                        }
+                    } catch (_: Exception) {}
+                }, 220L)
             } catch (_: Exception) {}
-        }, 180L)
+        }, 280L)
     }
 
-    private fun clickNodeOrBounds(snap: NodeSnap) {
+    private fun clickNodeOrTap(snap: NodeSnap) {
         var cur: AccessibilityNodeInfo? = snap.node
         var hops = 0
         while (cur != null && hops < 4) {
@@ -771,14 +850,12 @@ class AutoLoginAccessibilityService : AccessibilityService() {
             cur = cur.parent
             hops++
         }
-        if (snap.bounds.width() > 0 && snap.bounds.height() > 0) {
-            tapPoint(snap.bounds.centerX().toFloat(), snap.bounds.centerY().toFloat())
-        }
+        tapPoint(snap.bounds.centerX().toFloat(), snap.bounds.centerY().toFloat())
     }
 
     private fun tapPoint(x: Float, y: Float) {
-        val safeX = x.coerceIn(2f, (resources.displayMetrics.widthPixels - 2).toFloat())
-        val safeY = y.coerceIn(2f, (resources.displayMetrics.heightPixels - 2).toFloat())
+        val safeX = x.coerceIn(4f, (resources.displayMetrics.widthPixels - 4).toFloat())
+        val safeY = y.coerceIn(4f, (resources.displayMetrics.heightPixels - 4).toFloat())
         val path = Path().apply { moveTo(safeX, safeY) }
         val stroke = GestureDescription.StrokeDescription(path, 0L, 65L)
         val gesture = GestureDescription.Builder().addStroke(stroke).build()

@@ -70,25 +70,6 @@ object PrefsStore {
         }
     }
 
-    fun countPending(context: Context, excludeIds: Set<String> = emptySet()): Int {
-        val raw = loadAccounts(context)
-        if (raw.isBlank()) return 0
-        return try {
-            val arr = JSONArray(raw)
-            var count = 0
-            for (i in 0 until arr.length()) {
-                val obj = arr.optJSONObject(i) ?: continue
-                val id = obj.optString("id", "")
-                if (!obj.optBoolean("done", false) && !excludeIds.contains(id)) {
-                    count++
-                }
-            }
-            count
-        } catch (_: Exception) {
-            0
-        }
-    }
-
     fun markAccountDone(context: Context, id: String) {
         val raw = loadAccounts(context)
         if (raw.isBlank()) return

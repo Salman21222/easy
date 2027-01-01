@@ -270,7 +270,6 @@ class MainActivity : AppCompatActivity() {
             activity.runOnUiThread {
                 val started = AutoLoginAccessibilityService.toggleAuto(activity)
                 if (started) {
-                    // Automatically ensure floating bubble is visible and move app to background
                     if (Settings.canDrawOverlays(activity) && !FloatingPopupService.isRunning) {
                         ContextCompat.startForegroundService(
                             activity,

@@ -216,9 +216,6 @@ class FloatingPopupService : Service() {
         }
     }
 
-    // ---------------------------------------------------------
-    // 1. Draggable Floating Shield Bubble + Quick Auto Play/Stop Pill
-    // ---------------------------------------------------------
     @SuppressLint("ClickableViewAccessibility")
     private fun createBubbleView() {
         val bubbleSize = dp(54)
@@ -245,7 +242,6 @@ class FloatingPopupService : Service() {
             setPadding(dp(2), dp(2), dp(2), dp(2))
         }
 
-        // Top Shield Bubble (tap -> open popup list, drag -> move)
         val shieldBg = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
             setColor(Color.parseColor("#FFFFFF"))
@@ -270,7 +266,6 @@ class FloatingPopupService : Service() {
             )
         }
 
-        // Bottom Auto Play / Stop Pill (tap -> start/stop auto, long-press -> switch Full/Semi)
         val autoPill = TextView(themedContext).apply {
             text = "▶ FULL"
             textSize = 10.5f
@@ -286,7 +281,6 @@ class FloatingPopupService : Service() {
             }
         }
 
-        // Live status mini-chip (shown only while Auto is running)
         val statusChip = TextView(themedContext).apply {
             text = ""
             textSize = 9.5f
@@ -315,7 +309,6 @@ class FloatingPopupService : Service() {
         autoPillView = autoPill
         autoStatusPill = statusChip
 
-        // Drag helper shared by shield button
         val touchSlop = ViewConfiguration.get(themedContext).scaledTouchSlop
         var initialX = 0
         var initialY = 0
@@ -428,9 +421,6 @@ class FloatingPopupService : Service() {
         }
     }
 
-    // ---------------------------------------------------------
-    // 2. Expandable Floating Popup Window
-    // ---------------------------------------------------------
     @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
     private fun createPopupView() {
         val screenW = resources.displayMetrics.widthPixels

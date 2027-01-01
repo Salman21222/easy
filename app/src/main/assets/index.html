@@ -80,9 +80,7 @@
     margin: 0 auto;
   }
 
-  /* =========================================================
-     Device ID Lock Screen
-     ========================================================= */
+  /* Device ID Lock Screen */
   .lock-screen {
     display: none;
     max-width: 440px;
@@ -232,7 +230,6 @@
     margin-top: 2px;
   }
 
-  /* White rounded cards */
   .card {
     background: var(--card);
     border: 1px solid var(--card-border);
@@ -242,7 +239,6 @@
     margin-bottom: 14px;
   }
 
-  /* Control Card Headers */
   .overlay-top {
     display: flex;
     align-items: center;
@@ -283,7 +279,6 @@
     margin-bottom: 12px;
   }
 
-  /* Segmented Full Auto / Semi-Auto Selector */
   .mode-switch {
     display: grid;
     grid-template-columns: 1fr 1fr;
@@ -332,7 +327,6 @@
     line-height: 1.4;
   }
 
-  /* Compact Auto Bar inside Floating Popup */
   .popup-auto-bar {
     display: flex;
     flex-direction: column;
@@ -362,7 +356,6 @@
     color: var(--primary-text);
   }
 
-  /* Import card header */
   .import-header {
     display: flex;
     align-items: center;
@@ -537,7 +530,6 @@
     color: var(--danger-text);
   }
 
-  /* Search & Filter */
   .controls {
     margin-bottom: 12px;
     display: flex;
@@ -622,7 +614,6 @@
     box-shadow: 0 3px 10px rgba(41, 162, 228, 0.25);
   }
 
-  /* Account Card */
   .acc-card {
     background: var(--card);
     border: 1px solid var(--card-border);
@@ -703,7 +694,6 @@
     color: var(--danger-text);
   }
 
-  /* Copyable rows */
   .copy-row {
     display: flex;
     align-items: center;
@@ -783,7 +773,6 @@
     color: #FFFFFF;
   }
 
-  /* 2FA Box */
   .totp-box {
     position: relative;
     background: var(--inner-bg);
@@ -911,7 +900,6 @@
     font-variant-numeric: tabular-nums;
   }
 
-  /* Empty state */
   .empty {
     text-align: center;
     padding: 32px 18px;
@@ -932,7 +920,6 @@
     margin: 0 auto 12px;
   }
 
-  /* Floating Toast */
   .toast {
     position: fixed;
     left: 50%;
@@ -963,7 +950,7 @@
 </head>
 <body>
 
-<!-- Device ID Lock Screen (Main App Only) -->
+<!-- Device ID Lock Screen -->
 <div class="lock-screen" id="lockScreen">
   <div class="lock-card">
     <div class="lock-badge-icon">
@@ -999,7 +986,7 @@
 <!-- Main App Container -->
 <div class="container" id="appRoot">
 
-  <!-- Header (Main app only) -->
+  <!-- Header -->
   <div class="header main-only">
     <div class="app-icon">
       <svg width="28" height="28" viewBox="0 0 24 24" fill="none">
@@ -1013,7 +1000,7 @@
     </div>
   </div>
 
-  <!-- Floating Popup Control Card (Main app only) -->
+  <!-- Floating Popup Control Card -->
   <div class="card main-only" id="popupControlCard">
     <div class="overlay-top">
       <span class="overlay-title" id="overlayPermTitle">Overlay permission: Ready</span>
@@ -1026,7 +1013,7 @@
     </div>
   </div>
 
-  <!-- Auto Login Card (Main app only) -->
+  <!-- Auto Login Card -->
   <div class="card main-only" id="autoControlCard">
     <div class="overlay-top">
       <span class="overlay-title" id="accPermTitle">Auto Login: Off</span>
@@ -1151,9 +1138,6 @@
   let currentDeviceId = "";
   let autoMode = "full";
 
-  // =========================================================
-  // Device ID Lock Gate (Main Android App Only)
-  // =========================================================
   const lockScreen = document.getElementById("lockScreen");
   const appRoot = document.getElementById("appRoot");
   const lockTitle = document.getElementById("lockTitle");
@@ -1243,9 +1227,6 @@
     });
   }
 
-  // =========================================================
-  // Pure-JS RFC 6238 TOTP (SHA-1 + HMAC-SHA1)
-  // =========================================================
   function sha1(bytes) {
     const ml = bytes.length * 8;
     const padded = new Uint8Array(((bytes.length + 9 + 63) & ~63));
@@ -1315,9 +1296,7 @@
   function hmacSha1(keyBytes, msgBytes) {
     const blockSize = 64;
     let key = keyBytes;
-    if (key.length > blockSize) {
-      key = sha1(key);
-    }
+    if (key.length > blockSize) key = sha1(key);
     const oPad = new Uint8Array(blockSize);
     const iPad = new Uint8Array(blockSize);
     for (let i = 0; i < blockSize; i++) {
@@ -1340,8 +1319,7 @@
     const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
     const clean = (secret || "").toUpperCase().replace(/[^A-Z2-7]/g, "");
     if (!clean) return null;
-    let bits = 0;
-    let value = 0;
+    let bits = 0, value = 0;
     const out = [];
     for (let i = 0; i < clean.length; i++) {
       const idx = alphabet.indexOf(clean[i]);
@@ -1381,9 +1359,6 @@
     return code.slice(0, 3) + " " + code.slice(3);
   }
 
-  // =========================================================
-  // Smart List Parser
-  // =========================================================
   function parseAccounts(rawText) {
     const results = [];
     const lines = (rawText || "").split(/\r?\n/).map(l => l.trim()).filter(Boolean);
@@ -1419,9 +1394,7 @@
             return [collected, chunk.slice(idx).trim()];
           }
           const m = chunk.match(/^([A-Z2-7 ]{32,39}|[A-Z2-7]{16})(.*)$/);
-          if (m) {
-            return [m[1].replace(/\s+/g, ""), m[2].trim()];
-          }
+          if (m) return [m[1].replace(/\s+/g, ""), m[2].trim()];
           return [chunk.slice(0, 16).trim(), chunk.slice(16).trim()];
         };
 
@@ -1447,9 +1420,6 @@
     return results;
   }
 
-  // =========================================================
-  // Clipboard & Native Bridge Helpers
-  // =========================================================
   function copyText(text) {
     if (window.AndroidBridge && typeof window.AndroidBridge.copyText === "function") {
       try {
@@ -1483,14 +1453,10 @@
 
   async function pasteFromClipboard() {
     if (window.AndroidBridge && typeof window.AndroidBridge.readClipboard === "function") {
-      try {
-        return window.AndroidBridge.readClipboard() || "";
-      } catch (e) {}
+      try { return window.AndroidBridge.readClipboard() || ""; } catch (e) {}
     }
     if (navigator.clipboard && navigator.clipboard.readText) {
-      try {
-        return await navigator.clipboard.readText();
-      } catch (e) {}
+      try { return await navigator.clipboard.readText(); } catch (e) {}
     }
     return "";
   }
@@ -1523,9 +1489,6 @@
     accounts = [];
   }
 
-  // =========================================================
-  // Overlay & Auto Login Status Sync
-  // =========================================================
   function updateOverlayStatus() {
     if (isPopupMode) return;
     const titleEl = document.getElementById("overlayPermTitle");
@@ -1538,8 +1501,7 @@
       return;
     }
 
-    let hasPerm = false;
-    let running = false;
+    let hasPerm = false, running = false;
     try {
       if (typeof window.AndroidBridge.hasOverlayPermission === "function") {
         hasPerm = !!window.AndroidBridge.hasOverlayPermission();
@@ -1549,10 +1511,7 @@
       }
     } catch (e) {}
 
-    titleEl.textContent = hasPerm
-      ? "Overlay permission: Ready"
-      : "Overlay permission: Required";
-
+    titleEl.textContent = hasPerm ? "Overlay permission: Ready" : "Overlay permission: Required";
     if (running) {
       badgeEl.textContent = "Running";
       badgeEl.className = "status-badge running";
@@ -1579,7 +1538,6 @@
         ? "Full Auto: Coinsta + ADD theke login, live 2FA, Done mark kore next ID nijei chalabe."
         : "Semi-Auto: Tumi Coinsta + ADD diba, Instagram login screen ashlei User, Pass & 2FA auto dibe.";
     }
-
     const pf = document.getElementById("popupFullBtn");
     const ps = document.getElementById("popupSemiBtn");
     if (pf && ps) {
@@ -1597,11 +1555,7 @@
       return;
     }
 
-    let accEnabled = false;
-    let autoRunning = false;
-    let mode = "full";
-    let statusLabel = "";
-
+    let accEnabled = false, autoRunning = false, mode = "full", statusLabel = "";
     try {
       if (typeof window.AndroidBridge.isAccessibilityEnabled === "function") {
         accEnabled = !!window.AndroidBridge.isAccessibilityEnabled();
@@ -1619,7 +1573,6 @@
 
     applyModeUI(mode);
 
-    // Main app card
     const accTitle = document.getElementById("accPermTitle");
     const accBadge = document.getElementById("accStatusBadge");
     const enableBtn = document.getElementById("enableAccBtn");
@@ -1650,7 +1603,6 @@
       }
     }
 
-    // Popup compact card
     const pBadge = document.getElementById("popupAutoBadge");
     const pToggle = document.getElementById("popupToggleAutoBtn");
     if (pBadge && pToggle) {
@@ -1675,9 +1627,7 @@
 
   window.refreshFromNative = function () {
     loadAccounts();
-    if (isPopupMode) {
-      setImportOpen(accounts.length === 0);
-    }
+    if (isPopupMode) setImportOpen(accounts.length === 0);
     updateOverlayStatus();
     updateAutoStatus();
     renderCards();
@@ -1702,9 +1652,6 @@
       .replace(/"/g, "&quot;");
   }
 
-  // =========================================================
-  // UI Rendering
-  // =========================================================
   const importBody = document.getElementById("importBody");
   const importChevron = document.getElementById("importChevron");
   const totalBadge = document.getElementById("totalBadge");
@@ -1724,7 +1671,6 @@
     const total = accounts.length;
     const done = accounts.filter(a => a.done).length;
     const pending = total - done;
-
     totalBadge.textContent = total + (total === 1 ? " ID" : " IDs");
     controlsWrap.style.display = total > 0 ? "flex" : "none";
     document.getElementById("pillAll").textContent = "All (" + total + ")";
@@ -1862,12 +1808,8 @@
     }, 900);
   }
 
-  // =========================================================
-  // Events
-  // =========================================================
   const startPopupBtn = document.getElementById("startPopupBtn");
   const stopPopupBtn = document.getElementById("stopPopupBtn");
-
   if (startPopupBtn) {
     startPopupBtn.addEventListener("click", () => {
       if (window.AndroidBridge && typeof window.AndroidBridge.startPopup === "function") {
@@ -1877,7 +1819,6 @@
       }
     });
   }
-
   if (stopPopupBtn) {
     stopPopupBtn.addEventListener("click", () => {
       if (window.AndroidBridge && typeof window.AndroidBridge.stopPopup === "function") {
@@ -1928,9 +1869,7 @@
   const popupToggleAutoBtn = document.getElementById("popupToggleAutoBtn");
   if (popupToggleAutoBtn) popupToggleAutoBtn.addEventListener("click", handleToggleAuto);
 
-  document.getElementById("importToggle").addEventListener("click", () => {
-    setImportOpen(!importOpen);
-  });
+  document.getElementById("importToggle").addEventListener("click", () => setImportOpen(!importOpen));
 
   document.getElementById("pasteBtn").addEventListener("click", async () => {
     const txt = await pasteFromClipboard();
@@ -2082,7 +2021,6 @@
     }
   });
 
-  // Init
   loadAccounts();
   setImportOpen(accounts.length === 0);
   updateOverlayStatus();
