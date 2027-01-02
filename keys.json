@@ -33,9 +33,10 @@
     "IGQC-M523-9GV4-PP4E": {
       "days": 0,
       "expiry": "forever",
-      "device_id": "",
+      "device_id": "A407-FB70-D5C1",
       "banned": false,
-      "created_at": "2027-01-02 07:49 UTC"
+      "created_at": "2027-01-02 07:49 UTC",
+      "activated_at": "2027-01-02 07:49 UTC"
     }
   }
 }
