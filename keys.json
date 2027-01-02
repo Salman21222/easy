@@ -68,6 +68,13 @@
       "banned": false,
       "created_at": "2027-01-02 14:05 UTC",
       "activated_at": "2027-01-02 14:05 UTC"
+    },
+    "IGQC-ZT8E-VF7M-ZH3Z": {
+      "days": 30,
+      "expiry": "30d (starts on first use)",
+      "device_id": "",
+      "banned": false,
+      "created_at": "2027-01-02 15:26 UTC"
     }
   }
 }
