@@ -40,10 +40,11 @@
     },
     "IGQC-BKCX-P6E8-VRZP": {
       "days": 7,
-      "expiry": "7d (starts on first use)",
-      "device_id": "",
+      "expiry": "2027-01-09",
+      "device_id": "F43E-6DF6-2C1E",
       "banned": false,
-      "created_at": "2027-01-02 08:33 UTC"
+      "created_at": "2027-01-02 08:33 UTC",
+      "activated_at": "2027-01-02 08:33 UTC"
     }
   }
 }
