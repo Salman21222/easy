@@ -660,7 +660,7 @@ class AutoLoginAccessibilityService : AccessibilityService() {
                 return
             }
 
-            if (!totpClicked || (now - totpClickedAt > 2400L && totpSubmitAttempts < 5)) {
+            if (!totpClicked || (now - totpClickedAt > 5000L && totpSubmitAttempts < 2)) {
                 val continueBtn = findBestWebButton(nodes, "continue", minTop = codeField.bounds.bottom, screenH = screenH)
                     ?: findBestWebButton(nodes, "continue", minTop = (screenH * 0.25f).toInt(), screenH = screenH)
 
@@ -777,7 +777,7 @@ class AutoLoginAccessibilityService : AccessibilityService() {
                 return
             }
 
-            if (!loginClicked || (now - loginClickedAt > 2400L && loginSubmitAttempts < 5)) {
+            if (!loginClicked || (now - loginClickedAt > 5500L && loginSubmitAttempts < 2)) {
                 val loginBtn = findBestWebButton(nodes, "log in", minTop = passField.bounds.bottom - dp(6), screenH = screenH)
                     ?: findBestWebButton(nodes, "log in", minTop = (screenH * 0.25f).toInt(), screenH = screenH)
 
@@ -817,7 +817,7 @@ class AutoLoginAccessibilityService : AccessibilityService() {
                         tapPoint(screenW * 0.50f, screenH * 0.57f, "#${acc.index} Log")
                     }
                 }
-                setCooldown(2000L)
+                setCooldown(3500L)
                 return
             } else {
                 updateStatus("#${acc.index} Logging...")
@@ -893,7 +893,7 @@ class AutoLoginAccessibilityService : AccessibilityService() {
                 }
             }
 
-            setCooldown(1350L)
+            setCooldown(2800L)
             return
         }
 
