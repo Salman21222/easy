@@ -1,8 +1,7 @@
-IG Quick Copy v2.2 (Account Disabled RETRY + Add Account + Mobile Website Login)
-================================================================================
+IG Quick Copy v2.3 (100% Permanent Double-Skip Fix)
+===================================================
 
-New in v2.2:
-- Pic 1 ("Account disabled" popup): Skips the disabled ID once (no double-skip) and clicks "RETRY" (works in both FULL & SEMI modes)
-- Pic 2 (Dashboard with "+ Add account"): Automatically clicks "+ Add account" in FULL mode and marks completed accounts Done upon returning
-- Pic 3 ("Log in with Instagram" sheet): Automatically clicks "Instagram website login: mobile" in FULL mode
-- Keeps all v2.1 fixes, Render License Key system (1 Key = 1 Device), 11 whitelisted devices, and fixed signing key (app/igquickcopy-fixed.jks) -> Direct Update!
+Fixes in v2.3:
+- Permanent Double-Skip Fix: An error popup ("Account Suspended", "Account disabled", "Can't find account", "Incorrect Password") will ONLY skip an ID if the app actually typed/submitted that ID.
+- If a popup flickers or takes extra time to close, the next ID is NEVER skipped — the app only taps Refresh / RETRY / Try again until the popup closes.
+- Includes all v2.2 features (Account disabled RETRY, + Add account, Instagram website login: mobile, Telegram Later, Render License Key system + 11 whitelisted devices, fixed signing key -> Direct Update!).

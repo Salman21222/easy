@@ -424,11 +424,15 @@ class AutoLoginAccessibilityService : AccessibilityService() {
             return
         }
 
+        // Helper: Only skip the active account if we actually tried to type/login with it.
+        // If not, the popup is still lingering from the previous account -> dismiss ONLY, never skip!
+        val currentAccWasAttempted = userFillAttempts > 0 || passFilledOk || loginClicked || totpClicked
+
         // ---------------------------------------------------------
-        // 0b. Coinsta "Account Suspended" Popup -> Skip ONCE & Click Refresh
+        // 0b. Coinsta "Account Suspended" Popup -> Skip ONLY if attempted, then Click Refresh
         // ---------------------------------------------------------
         if (isAccountSuspendedPopup) {
-            if (!waitingForSuspendedDismiss) {
+            if (currentAccWasAttempted && !waitingForSuspendedDismiss) {
                 waitingForSuspendedDismiss = true
                 sessionSkippedIds.add(acc.id)
                 Toast.makeText(this, "Suspended #${acc.index} (${acc.user}) - Refreshing", Toast.LENGTH_SHORT).show()
@@ -449,17 +453,17 @@ class AutoLoginAccessibilityService : AccessibilityService() {
                 stopAuto("No more pending accounts")
                 return
             }
-            updateStatus("Skip -> #${activeAccount!!.index}")
+            updateStatus("Next #${activeAccount!!.index}")
             setCooldown(2200L)
             return
         }
 
         // ---------------------------------------------------------
         // 0c. Instagram "Can't find account" / "Incorrect Password" Modal
-        //     -> Skip ONCE & Click "Try again" to return to login form
+        //     -> Skip ONLY if attempted, then Click "Try again"
         // ---------------------------------------------------------
         if (isIgErrorModal) {
-            if (!waitingForErrorModalDismiss) {
+            if (currentAccWasAttempted && !waitingForErrorModalDismiss) {
                 waitingForErrorModalDismiss = true
                 sessionSkippedIds.add(acc.id)
                 Toast.makeText(this, "Skip #${acc.index} (${acc.user}): Invalid ID/Pass", Toast.LENGTH_SHORT).show()
@@ -480,16 +484,16 @@ class AutoLoginAccessibilityService : AccessibilityService() {
                 stopAuto("No more pending accounts")
                 return
             }
-            updateStatus("Skip -> #${activeAccount!!.index}")
+            updateStatus("Next #${activeAccount!!.index}")
             setCooldown(1600L)
             return
         }
 
         // ---------------------------------------------------------
-        // 0d. "Account disabled" Popup -> Skip ONCE & Click "RETRY"
+        // 0d. "Account disabled" Popup -> Skip ONLY if attempted, then Click "RETRY"
         // ---------------------------------------------------------
         if (isAccountDisabledPopup) {
-            if (!waitingForDisabledDismiss) {
+            if (currentAccWasAttempted && !waitingForDisabledDismiss) {
                 waitingForDisabledDismiss = true
                 sessionSkippedIds.add(acc.id)
                 Toast.makeText(this, "Disabled #${acc.index} (${acc.user}) - Retrying", Toast.LENGTH_SHORT).show()
@@ -510,7 +514,7 @@ class AutoLoginAccessibilityService : AccessibilityService() {
                 stopAuto("No more pending accounts")
                 return
             }
-            updateStatus("Skip -> #${activeAccount!!.index}")
+            updateStatus("Next #${activeAccount!!.index}")
             setCooldown(1800L)
             return
         }
