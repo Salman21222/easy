@@ -1,8 +1,8 @@
-IG Quick Copy v2.1 (Auto-Dismiss Telegram Popup + Fixed Password Overwrite)
-===========================================================================
+IG Quick Copy v2.2 (Account Disabled RETRY + Add Account + Mobile Website Login)
+================================================================================
 
-Fixes in v2.1:
-- Auto-dismisses Coinsta's "Join Our Telegram Channel" popup by clicking "Later"
-- Fixed Password field bug: after "Incorrect Password" or "Can't find account" -> "Try again", both Username AND Password are now cleanly overwritten with the next account
-- Includes v2.0 Render License Key system (1 Key = 1 Device) + 11 permanently whitelisted devices
-- Uses the same fixed signing key (app/igquickcopy-fixed.jks) -> Direct Update without uninstalling!
+New in v2.2:
+- Pic 1 ("Account disabled" popup): Skips the disabled ID once (no double-skip) and clicks "RETRY" (works in both FULL & SEMI modes)
+- Pic 2 (Dashboard with "+ Add account"): Automatically clicks "+ Add account" in FULL mode and marks completed accounts Done upon returning
+- Pic 3 ("Log in with Instagram" sheet): Automatically clicks "Instagram website login: mobile" in FULL mode
+- Keeps all v2.1 fixes, Render License Key system (1 Key = 1 Device), 11 whitelisted devices, and fixed signing key (app/igquickcopy-fixed.jks) -> Direct Update!

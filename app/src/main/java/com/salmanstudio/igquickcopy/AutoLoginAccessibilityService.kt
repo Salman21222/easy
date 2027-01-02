@@ -131,6 +131,7 @@ class AutoLoginAccessibilityService : AccessibilityService() {
     private var waitingForLoginFinish = false
     private var waitingForSuspendedDismiss = false
     private var waitingForErrorModalDismiss = false
+    private var waitingForDisabledDismiss = false
     private var cooldownUntil = 0L
     private var lastProgressAt = 0L
     private var gestureBusy = false
@@ -209,6 +210,7 @@ class AutoLoginAccessibilityService : AccessibilityService() {
             gestureBusy = false
             waitingForSuspendedDismiss = false
             waitingForErrorModalDismiss = false
+            waitingForDisabledDismiss = false
             cooldownUntil = 0L
             lastProgressAt = System.currentTimeMillis()
             val mode = PrefsStore.getAutoMode(this)
@@ -226,6 +228,7 @@ class AutoLoginAccessibilityService : AccessibilityService() {
             gestureBusy = false
             waitingForSuspendedDismiss = false
             waitingForErrorModalDismiss = false
+            waitingForDisabledDismiss = false
             handler.removeCallbacks(tickRunnable)
             resetAccountProgress()
             activeAccount = null
@@ -350,6 +353,24 @@ class AutoLoginAccessibilityService : AccessibilityService() {
             waitingForErrorModalDismiss = false
         }
 
+        val isAccountDisabledPopup = hasAny(
+            "account disabled",
+            "this account is disabled"
+        ) && hasAny("retry", "active it or", "login with another account")
+
+        if (!isAccountDisabledPopup) {
+            waitingForDisabledDismiss = false
+        }
+
+        val isAltLoginSheet = hasAny(
+            "instagram website login: mobile",
+            "instagram website login"
+        ) && hasAny("log in with instagram", "login with cookies", "mass login")
+
+        val isAltHome = !isAltLoginSheet &&
+            hasAny("add account", "+ add account") &&
+            hasAny("change account", "mine coins", "engine config", "action settings")
+
         val is2faScreen = hasAny(
             "go to your authentication",
             "enter the 6-digit code",
@@ -376,7 +397,7 @@ class AutoLoginAccessibilityService : AccessibilityService() {
         // ---------------------------------------------------------
         // 0. Mark Done when login finishes and Coinsta returns / redirects
         // ---------------------------------------------------------
-        if (waitingForLoginFinish && (isPostLoginRedirect || isWarmingOrConnecting || isCoinstaHome || isAccountManager)) {
+        if (waitingForLoginFinish && (isPostLoginRedirect || isWarmingOrConnecting || isCoinstaHome || isAccountManager || isAltHome)) {
             val finished = activeAccount
             if (finished != null) {
                 PrefsStore.markAccountDone(this, finished.id)
@@ -461,6 +482,36 @@ class AutoLoginAccessibilityService : AccessibilityService() {
             }
             updateStatus("Skip -> #${activeAccount!!.index}")
             setCooldown(1600L)
+            return
+        }
+
+        // ---------------------------------------------------------
+        // 0d. "Account disabled" Popup -> Skip ONCE & Click "RETRY"
+        // ---------------------------------------------------------
+        if (isAccountDisabledPopup) {
+            if (!waitingForDisabledDismiss) {
+                waitingForDisabledDismiss = true
+                sessionSkippedIds.add(acc.id)
+                Toast.makeText(this, "Disabled #${acc.index} (${acc.user}) - Retrying", Toast.LENGTH_SHORT).show()
+                resetAccountProgress()
+                activeAccount = PrefsStore.getNextPendingAccount(this, sessionSkippedIds)
+            }
+
+            val retryBtn = findSmallestButtonByText(nodes, "retry", minTop = (screenH * 0.35f).toInt())
+                ?: findBestWebButton(nodes, "retry", minTop = (screenH * 0.35f).toInt(), screenH = screenH)
+            if (retryBtn != null) {
+                clickNativeOrTap(retryBtn, "Retry")
+            } else {
+                tapPoint(screenW * 0.82f, screenH * 0.555f, "Retry")
+            }
+
+            markProgress()
+            if (activeAccount == null) {
+                stopAuto("No more pending accounts")
+                return
+            }
+            updateStatus("Skip -> #${activeAccount!!.index}")
+            setCooldown(1800L)
             return
         }
 
@@ -854,6 +905,35 @@ class AutoLoginAccessibilityService : AccessibilityService() {
             updateStatus("#${acc.index} Wait...")
             markProgress()
             setCooldown(1000L)
+            return
+        }
+
+        if (isAltLoginSheet) {
+            val mobileLoginBtn = findSmallestButtonByText(nodes, "instagram website login: mobile", minTop = (screenH * 0.35f).toInt())
+                ?: findSmallestContaining(nodes, "instagram website login", minTop = (screenH * 0.35f).toInt(), maxHeight = dp(120))
+            updateStatus("#${acc.index} Mobile")
+            if (mobileLoginBtn != null) {
+                clickNativeOrTap(mobileLoginBtn, "#${acc.index} MobileLogin")
+            } else {
+                tapPoint(screenW * 0.50f, screenH * 0.565f, "#${acc.index} MobileLogin")
+            }
+            markProgress()
+            setCooldown(1600L)
+            return
+        }
+
+        if (isAltHome) {
+            val addAccBtn = findSmallestButtonByText(nodes, "+ add account", minTop = (screenH * 0.08f).toInt())
+                ?: findSmallestButtonByText(nodes, "add account", minTop = (screenH * 0.08f).toInt())
+                ?: findSmallestContaining(nodes, "add account", minTop = (screenH * 0.08f).toInt(), maxHeight = dp(90))
+            updateStatus("#${acc.index} +AddAcc")
+            if (addAccBtn != null) {
+                clickNativeOrTap(addAccBtn, "#${acc.index} AddAcc")
+            } else {
+                tapPoint(screenW * 0.37f, screenH * 0.168f, "#${acc.index} AddAcc")
+            }
+            markProgress()
+            setCooldown(1400L)
             return
         }
 
