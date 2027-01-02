@@ -10,10 +10,11 @@
     },
     "IGQC-UQ42-MQCA-TJW6": {
       "days": 30,
-      "expiry": "30d (starts on first use)",
-      "device_id": "",
+      "expiry": "2027-02-01",
+      "device_id": "F754-FDC1-9A5A",
       "banned": false,
-      "created_at": "2027-01-02 06:55 UTC"
+      "created_at": "2027-01-02 06:55 UTC",
+      "activated_at": "2027-01-02 06:55 UTC"
     },
     "IGQC-HN3C-EPR7-GEGW": {
       "days": 30,
