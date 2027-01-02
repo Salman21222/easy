@@ -37,6 +37,13 @@
       "banned": false,
       "created_at": "2027-01-02 07:49 UTC",
       "activated_at": "2027-01-02 07:49 UTC"
+    },
+    "IGQC-BKCX-P6E8-VRZP": {
+      "days": 7,
+      "expiry": "7d (starts on first use)",
+      "device_id": "",
+      "banned": false,
+      "created_at": "2027-01-02 08:33 UTC"
     }
   }
 }
