@@ -63,10 +63,11 @@
     },
     "IGQC-8VR8-XVZU-A7KC": {
       "days": 30,
-      "expiry": "30d (starts on first use)",
-      "device_id": "",
+      "expiry": "2027-02-01",
+      "device_id": "F091-A26E-96B9",
       "banned": false,
-      "created_at": "2027-01-02 14:05 UTC"
+      "created_at": "2027-01-02 14:05 UTC",
+      "activated_at": "2027-01-02 14:05 UTC"
     }
   }
 }
