@@ -2,10 +2,11 @@
   "keys": {
     "IGQC-4LHP-CTSL-Z8Y6": {
       "days": 30,
-      "expiry": "30d (starts on first use)",
-      "device_id": "",
+      "expiry": "2027-02-01",
+      "device_id": "D3F2-93B8-A093",
       "banned": false,
-      "created_at": "2027-01-02 05:46 UTC"
+      "created_at": "2027-01-02 05:46 UTC",
+      "activated_at": "2027-01-02 05:48 UTC"
     }
   }
 }
